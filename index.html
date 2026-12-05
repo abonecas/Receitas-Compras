@@ -663,8 +663,8 @@
       </nav>
 
       <div class="header-tools">
-        <button class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) para preencher receita">📊 Modelo Excel</button>
-        <button class="btn btn-sm" id="btn-import-excel-tpl" title="Importar ficheiro Excel (CSV) para preencher receita">📥 Importar Excel</button>
+        <button class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) com blocos A:K, L:V, W:AG...">📊 Modelo Excel</button>
+        <button class="btn btn-sm" id="btn-import-excel-tpl" title="Importar ficheiro Excel (CSV) com uma ou várias receitas">📥 Importar Excel</button>
         <input type="file" id="import-excel-input" accept=".csv,text/csv" style="display:none" />
 
         <button class="btn btn-sm" id="btn-export">Exportar JSON</button>
@@ -893,6 +893,21 @@
       "Bebidas",
       "Padaria"
     ];
+
+    const RECIPE_HEADERS = [
+      "Nome",
+      "Tipo de Refeicao",
+      "Etiquetas",
+      "Tempo (min)",
+      "Porcoes",
+      "Fonte",
+      "Instrucoes",
+      "Corredor",
+      "Ingrediente",
+      "Quantidade",
+      "Unidade"
+    ];
+    const BLOCK_SIZE = RECIPE_HEADERS.length; // 11 colunas por receita (A:K, L:V, W:AG...)
 
     const STORAGE_KEY = "receitas_compras_v1";
 
@@ -1325,6 +1340,35 @@
 
     document.getElementById("btn-add-ing").addEventListener("click", () => addIngredientEditorRow());
 
+    function finalizeRecipeData(recData) {
+      if (recData.mealType && !state.mealTypes.includes(recData.mealType)) {
+        state.mealTypes.push(recData.mealType);
+      }
+      (recData.labels || []).forEach(lbl => {
+        if (!state.labels.includes(lbl)) state.labels.push(lbl);
+      });
+      const processedIngredients = (recData.ingredients || []).map(ing => {
+        const key = norm(ing.name);
+        const aisle = state.aisleMemory[key] || ing.aisle || AISLES[0];
+        if (!state.aisleMemory[key] && aisle) {
+          state.aisleMemory[key] = aisle;
+        }
+        return { name: ing.name, qty: ing.qty, unit: ing.unit, aisle };
+      });
+      return {
+        id: recData.id || "rec_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        name: recData.name,
+        mealType: recData.mealType,
+        labels: [...(recData.labels || [])],
+        time: recData.time || null,
+        portions: Math.max(1, Number(recData.portions) || 1),
+        source: recData.source || "",
+        photo: recData.photo || "",
+        ingredients: processedIngredients,
+        instructions: recData.instructions || ""
+      };
+    }
+
     document.getElementById("recipe-form").addEventListener("submit", e => {
       e.preventDefault();
       const name = document.getElementById("rec-name").value.trim();
@@ -1335,10 +1379,6 @@
       const photo = document.getElementById("rec-photo-data").value;
       const instructions = document.getElementById("rec-instructions").value.trim();
 
-      if (mealType && !state.mealTypes.includes(mealType)) {
-        state.mealTypes.push(mealType);
-      }
-
       const ingredients = [];
       document.querySelectorAll(".ing-editor-row").forEach(row => {
         const ingName = row.querySelector(".ing-name").value.trim();
@@ -1346,18 +1386,12 @@
         const unit = row.querySelector(".ing-unit").value;
         const chosenAisle = row.querySelector(".ing-aisle").value;
         if (!ingName || !qty || qty <= 0) return;
-
-        const key = norm(ingName);
-        const aisle = state.aisleMemory[key] || chosenAisle || AISLES[0];
-        if (!state.aisleMemory[key] && chosenAisle) {
-          state.aisleMemory[key] = chosenAisle;
-        }
-        ingredients.push({ name: ingName, qty, unit, aisle });
+        ingredients.push({ name: ingName, qty, unit, aisle: chosenAisle });
       });
 
       const existingId = document.getElementById("edit-id").value;
-      const recipeObj = {
-        id: existingId || "rec_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      const recipeObj = finalizeRecipeData({
+        id: existingId || "",
         name,
         mealType,
         labels: [...formTags],
@@ -1367,7 +1401,7 @@
         photo,
         ingredients,
         instructions
-      };
+      });
 
       if (existingId) {
         const idx = state.recipes.findIndex(r => r.id === existingId);
@@ -1381,7 +1415,7 @@
     });
 
     // =========================================================
-    // EXCEL TEMPLATE (CSV) EXPORTAR & IMPORTAR
+    // EXCEL TEMPLATE (CSV) MÚLTIPLOS BLOCOS (A:K, L:V, W:AG...)
     // =========================================================
     function csvEscape(val) {
       const s = String(val ?? "");
@@ -1409,7 +1443,7 @@
         } else {
           if (ch === '"') {
             inQuotes = true;
-          } else if (ch === ";") {
+          } else if (ch === ";" || ch === ",") {
             result.push(cur);
             cur = "";
           } else {
@@ -1422,58 +1456,36 @@
     }
 
     document.getElementById("btn-export-excel-tpl").addEventListener("click", () => {
-      const headers = [
-        "Nome",
-        "Tipo de Refeicao",
-        "Etiquetas",
-        "Tempo (min)",
-        "Porcoes",
-        "Fonte",
-        "Ingrediente",
-        "Quantidade",
-        "Unidade",
-        "Corredor",
-        "Instrucoes"
+      // Exporta 3 blocos de 11 colunas lado a lado: A:K, L:V, W:AG
+      const numBlocks = 3;
+      const headerRow = [];
+      for (let b = 0; b < numBlocks; b++) {
+        headerRow.push(...RECIPE_HEADERS);
+      }
+
+      const sampleRow1 = [
+        "Receita 1", "Prato Principal", "Caseira", "30", "4", "https://", "1. Preparar\n2. Cozinhar", "Mercearia", "Arroz", "200", "gr",
+        "Receita 2", "Sobremesa", "Doce", "15", "4", "", "1. Misturar", "OPLS", "Leite", "250", "ml",
+        "", "", "", "", "", "", "", "", "", "", ""
       ];
-      const exampleRows = [
-        [
-          "Exemplo Receita",
-          "Prato Principal",
-          "Rapida; Caseira",
-          "25",
-          "4",
-          "https://",
-          "Tomate",
-          "2",
-          "Un",
-          "Frutas e Legumes",
-          "1. Preparar ingredientes.\n2. Cozinhar."
-        ],
-        [
-          "Exemplo Receita",
-          "",
-          "",
-          "",
-          "",
-          "",
-          "Arroz",
-          "200",
-          "gr",
-          "Mercearia",
-          ""
-        ]
+
+      const sampleRow2 = [
+        "", "", "", "", "", "", "", "Frutas e Legumes", "Cebola", "1", "Un",
+        "", "", "", "", "", "", "", "Mercearia", "Acucar", "100", "gr",
+        "", "", "", "", "", "", "", "", "", "", ""
       ];
 
       const csvContent = "\uFEFF" + [
-        headers.map(csvEscape).join(";"),
-        ...exampleRows.map(r => r.map(csvEscape).join(";"))
+        headerRow.map(csvEscape).join(";"),
+        sampleRow1.map(csvEscape).join(";"),
+        sampleRow2.map(csvEscape).join(";")
       ].join("\r\n");
 
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "modelo-receita.csv";
+      a.download = "modelo-receitas-multiplos-blocos.csv";
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -1495,48 +1507,81 @@
             return;
           }
 
-          const parsedRows = lines.slice(1).map(parseCsvLine);
-          const first = parsedRows[0] || [];
+          const parsedHeader = parseCsvLine(lines[0]);
+          const dataRows = lines.slice(1).map(parseCsvLine);
+          const maxCols = Math.max(
+            parsedHeader.length,
+            ...dataRows.map(r => r.length)
+          );
 
-          const name = (first[0] || "").trim();
-          const mealType = (first[1] || "").trim();
-          const labels = (first[2] || "")
-            .split(/[;|,]/)
-            .map(s => s.trim())
-            .filter(Boolean);
-          const time = first[3] ? Number(first[3]) : null;
-          const portions = first[4] ? Math.max(1, Number(first[4]) || 4) : 4;
-          const source = (first[5] || "").trim();
+          const extractedRecipes = [];
 
-          const ingredients = [];
-          const instructionsList = [];
+          for (let startCol = 0; startCol < maxCols; startCol += BLOCK_SIZE) {
+            const blockRows = dataRows
+              .map(r => r.slice(startCol, startCol + BLOCK_SIZE))
+              .filter(slice => slice.some(cell => (cell || "").trim() !== ""));
 
-          parsedRows.forEach(cols => {
-            const ingName = (cols[6] || "").trim();
-            const qty = cols[7] ? Number(String(cols[7]).replace(",", ".")) : 0;
-            const unit = (cols[8] || "Un").trim() || "Un";
-            const aisleRaw = (cols[9] || "").trim();
-            const matchedAisle = AISLES.find(a => norm(a) === norm(aisleRaw)) || "";
-            const instr = (cols[10] || "").trim();
+            if (blockRows.length === 0) continue;
 
-            if (ingName && qty > 0) {
-              ingredients.push({ name: ingName, qty, unit, aisle: matchedAisle });
+            const first = blockRows[0];
+            const name = (first[0] || "").trim();
+            const mealType = (first[1] || "").trim();
+            const labels = (first[2] || "")
+              .split(/[;|,]/)
+              .map(s => s.trim())
+              .filter(Boolean);
+            const time = first[3] ? Number(first[3]) : null;
+            const portions = first[4] ? Math.max(1, Number(first[4]) || 4) : 4;
+            const source = (first[5] || "").trim();
+
+            const ingredients = [];
+            const instructionsParts = [];
+
+            blockRows.forEach(cols => {
+              const instr = (cols[6] || "").trim();
+              const aisleRaw = (cols[7] || "").trim();
+              const ingName = (cols[8] || "").trim();
+              const qty = cols[9] ? Number(String(cols[9]).replace(",", ".")) : 0;
+              const unit = (cols[10] || "Un").trim() || "Un";
+
+              const matchedAisle = AISLES.find(a => norm(a) === norm(aisleRaw)) || "";
+
+              if (ingName && qty > 0) {
+                ingredients.push({ name: ingName, qty, unit, aisle: matchedAisle });
+              }
+              if (instr && !instructionsParts.includes(instr)) {
+                instructionsParts.push(instr);
+              }
+            });
+
+            if (name || ingredients.length > 0) {
+              extractedRecipes.push({
+                name: name || "Receita Importada",
+                mealType: mealType || state.mealTypes[0] || "Sem Tipo",
+                labels,
+                time,
+                portions,
+                source,
+                ingredients,
+                instructions: instructionsParts.join("\n")
+              });
             }
-            if (instr) instructionsList.push(instr);
-          });
+          }
 
-          const prefill = {
-            name,
-            mealType,
-            labels,
-            time,
-            portions,
-            source,
-            ingredients,
-            instructions: instructionsList.join("\n")
-          };
+          if (extractedRecipes.length === 0) {
+            alert("Nenhuma receita válida encontrada nos blocos.");
+            return;
+          }
 
-          openRecipeModal(null, prefill);
+          if (extractedRecipes.length === 1) {
+            openRecipeModal(null, extractedRecipes[0]);
+          } else {
+            extractedRecipes.forEach(rec => {
+              state.recipes.push(finalizeRecipeData(rec));
+            });
+            saveState();
+            alert(`${extractedRecipes.length} receitas importadas com sucesso!`);
+          }
         } catch {
           alert("Não foi possível ler o ficheiro CSV.");
         }
