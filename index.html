@@ -778,7 +778,7 @@
           <select id="mem-aisle"></select>
           <button type="submit" class="btn btn-primary">Guardar Corredor</button>
         </form>
-        <span class="shop-sub">Sempre que um produto novo aparece numa receita e escolhe o corredor, fica guardado aqui e passa a ser sugerido.</span>
+        <span class="shop-sub">Produtos sem corredor atribuído vão para o fundo como "Outro". Atribua aqui para associar a um corredor.</span>
       </div>
 
       <div class="panel">
@@ -904,9 +904,11 @@
       "OPLS",
       "Congelados",
       "Bebidas",
-      "Padaria"
+      "Padaria",
+      "DPH"
     ];
 
+    const OTHER_AISLE = "Outro";
     const DEFAULT_COLUMN = "Geral";
 
     const RECIPE_HEADERS = [
@@ -937,6 +939,21 @@
       return clean;
     }
 
+    function matchKnownAisle(val) {
+      if (!val) return "";
+      const clean = String(val).trim();
+      if (!clean || norm(clean) === norm(OTHER_AISLE)) return "";
+      return AISLES.find(a => norm(a) === norm(clean)) || "";
+    }
+
+    function resolveAisle(ingName, explicitAisle = "") {
+      const key = norm(ingName);
+      if (key && state.aisleMemory[key]) {
+        return matchKnownAisle(state.aisleMemory[key]) || OTHER_AISLE;
+      }
+      return matchKnownAisle(explicitAisle) || OTHER_AISLE;
+    }
+
     function defaultState() {
       return {
         recipes: [],
@@ -960,8 +977,18 @@
       )];
       merged.recipes = (merged.recipes || []).map(r => ({
         ...r,
-        mealType: normalizeMealTypeName(r.mealType)
+        mealType: normalizeMealTypeName(r.mealType),
+        ingredients: (r.ingredients || []).map(ing => ({
+          ...ing,
+          aisle: matchKnownAisle(ing.aisle) || OTHER_AISLE
+        }))
       }));
+      const cleanMem = {};
+      Object.entries(merged.aisleMemory || {}).forEach(([k, v]) => {
+        const matched = matchKnownAisle(v);
+        if (k && matched) cleanMem[k] = matched;
+      });
+      merged.aisleMemory = cleanMem;
       return merged;
     }
 
@@ -998,12 +1025,12 @@
       return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
     }
 
-    function populateAisleSelect(selectEl, includeAutoOption = false) {
+    function populateAisleSelect(selectEl, includeNoneOption = false, noneLabel = "Sem corredor (Outro)") {
       selectEl.innerHTML = "";
-      if (includeAutoOption) {
+      if (includeNoneOption) {
         const opt = document.createElement("option");
         opt.value = "";
-        opt.textContent = "Corredor (Auto)";
+        opt.textContent = noneLabel;
         selectEl.appendChild(opt);
       }
       AISLES.forEach(a => {
@@ -1399,11 +1426,16 @@
 
       const aisleSel = document.createElement("select");
       aisleSel.className = "ing-aisle";
-      populateAisleSelect(aisleSel, false);
+      populateAisleSelect(aisleSel, true, "Sem corredor (Outro)");
 
       const statusSpan = document.createElement("div");
       statusSpan.className = "ing-status";
       statusSpan.style.gridColumn = "1 / -1";
+
+      const initialKnownAisle = matchKnownAisle(ing.aisle);
+      if (initialKnownAisle) {
+        aisleSel.value = initialKnownAisle;
+      }
 
       function syncAisleFromMemory() {
         const key = norm(nameInp.value);
@@ -1416,16 +1448,16 @@
           aisleSel.style.display = "none";
           statusSpan.textContent = `Corredor automático: ${state.aisleMemory[key]}`;
         } else {
-          if (ing.aisle && AISLES.includes(ing.aisle) && !aisleSel.dataset.userTouched) {
-            aisleSel.value = ing.aisle;
-          }
           aisleSel.style.display = "";
-          statusSpan.textContent = "Produto novo: escolha o corredor para guardar.";
+          statusSpan.textContent = aisleSel.value
+            ? `Corredor selecionado: ${aisleSel.value}`
+            : `Sem corredor atribuído: irá para "${OTHER_AISLE}" no fundo da lista.`;
         }
       }
 
       aisleSel.addEventListener("change", () => {
         aisleSel.dataset.userTouched = "1";
+        syncAisleFromMemory();
       });
 
       nameInp.addEventListener("input", syncAisleFromMemory);
@@ -1454,10 +1486,11 @@
       });
       const processedIngredients = (recData.ingredients || []).map(ing => {
         const key = norm(ing.name);
-        const aisle = state.aisleMemory[key] || ing.aisle || AISLES[0];
-        if (!state.aisleMemory[key] && aisle) {
-          state.aisleMemory[key] = aisle;
+        const explicitKnown = matchKnownAisle(ing.aisle);
+        if (key && explicitKnown && !state.aisleMemory[key]) {
+          state.aisleMemory[key] = explicitKnown;
         }
+        const aisle = resolveAisle(ing.name, explicitKnown);
         return { name: ing.name, qty: ing.qty, unit: ing.unit, aisle };
       });
       return {
@@ -1489,9 +1522,9 @@
         const ingName = row.querySelector(".ing-name").value.trim();
         const qty = Number(row.querySelector(".ing-qty").value);
         const unit = row.querySelector(".ing-unit").value;
-        const chosenAisle = row.querySelector(".ing-aisle").value;
+        const chosenAisle = matchKnownAisle(row.querySelector(".ing-aisle").value);
         if (!ingName || !qty || qty <= 0) return;
-        ingredients.push({ name: ingName, qty, unit, aisle: chosenAisle });
+        ingredients.push({ name: ingName, qty, unit, aisle: chosenAisle || OTHER_AISLE });
       });
 
       const existingId = document.getElementById("edit-id").value;
@@ -1590,8 +1623,8 @@
       const rows = [
         RECIPE_HEADERS,
         ["Receita 1", "Prato Principal", "Caseira", "30", "4", "https://", "1. Preparar", "Mercearia", "Arroz", "200", "gr"],
-        ["", "", "", "", "", "", "2. Cozinhar", "Frutas e Legumes", "Cebola", "1", "Un"],
-        ["Receita 2", "Sobremesa", "Doce", "15", "4", "", "1. Misturar", "OPLS", "Leite", "250", "ml"],
+        ["", "", "", "", "", "", "2. Cozinhar", "", "Cebola", "1", "Un"],
+        ["Receita 2", "Sobremesa", "Doce", "15", "4", "", "1. Misturar", "DPH", "Sabonete", "1", "Un"],
         ["", "", "", "", "", "", "", "Mercearia", "Acucar", "100", "gr"]
       ];
 
@@ -1675,7 +1708,7 @@
             const ingName = (cols[8] || "").trim();
             const qty = cols[9] ? Number(String(cols[9]).replace(",", ".")) : 0;
             const unit = (cols[10] || "Un").trim() || "Un";
-            const matchedAisle = AISLES.find(a => norm(a) === norm(aisleRaw)) || "";
+            const matchedAisle = matchKnownAisle(aisleRaw) || OTHER_AISLE;
 
             if (ingName && qty > 0) {
               current.ingredients.push({ name: ingName, qty, unit, aisle: matchedAisle });
@@ -1732,7 +1765,7 @@
         <h4 style="margin-bottom:8px;">Ingredientes</h4>
         ${(rec.ingredients || []).length ? `
           <ul style="margin-left:18px; margin-bottom:16px;">
-            ${rec.ingredients.map(i => `<li>${escapeHtml(i.name)} — <strong>${formatNum(i.qty)} ${escapeHtml(i.unit)}</strong> <span class="shop-sub">(${escapeHtml(i.aisle)})</span></li>`).join("")}
+            ${rec.ingredients.map(i => `<li>${escapeHtml(i.name)} — <strong>${formatNum(i.qty)} ${escapeHtml(i.unit)}</strong> <span class="shop-sub">(${escapeHtml(resolveAisle(i.name, i.aisle))})</span></li>`).join("")}
           </ul>
         ` : `<p class="shop-sub" style="margin-bottom:14px;">Sem ingredientes.</p>`}
         <h4 style="margin-bottom:8px;">Instruções</h4>
@@ -1886,7 +1919,7 @@
     // =========================================================
     // SECÇÃO 3: LISTA DE COMPRAS
     // =========================================================
-    populateAisleSelect(document.getElementById("extra-aisle"), true);
+    populateAisleSelect(document.getElementById("extra-aisle"), true, "Sem corredor (Outro)");
     populateAisleSelect(document.getElementById("mem-aisle"), false);
 
     document.getElementById("extra-name").addEventListener("input", e => {
@@ -1899,14 +1932,14 @@
       const name = document.getElementById("extra-name").value.trim();
       const qty = Number(document.getElementById("extra-qty").value);
       const unit = document.getElementById("extra-unit").value;
-      const chosenAisle = document.getElementById("extra-aisle").value;
+      const chosenAisle = matchKnownAisle(document.getElementById("extra-aisle").value);
       if (!name || !qty || qty <= 0) return;
 
       const key = norm(name);
-      const aisle = state.aisleMemory[key] || chosenAisle || AISLES[0];
-      if (!state.aisleMemory[key] && chosenAisle) {
+      if (key && chosenAisle && !state.aisleMemory[key]) {
         state.aisleMemory[key] = chosenAisle;
       }
+      const aisle = resolveAisle(name, chosenAisle);
 
       state.extraItems.push({
         id: "ext_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -1955,7 +1988,7 @@
         const doses = w.doses || 1;
 
         (rec.ingredients || []).forEach(ing => {
-          const aisle = state.aisleMemory[norm(ing.name)] || ing.aisle || AISLES[0];
+          const aisle = resolveAisle(ing.name, ing.aisle);
           const aggKey = `${norm(ing.name)}__${norm(ing.unit)}__${norm(aisle)}`;
           const scaledQty = (ing.qty || 0) * doses;
 
@@ -1984,7 +2017,7 @@
           id: ext.id,
           name: ext.name,
           unit: ext.unit,
-          aisle: ext.aisle || AISLES[0],
+          aisle: resolveAisle(ext.name, ext.aisle),
           qty: ext.qty,
           recipes: ["Item extra"],
           bought: !!ext.bought
@@ -2003,7 +2036,12 @@
         return;
       }
 
-      const aislesToShow = [...new Set([...AISLES, ...items.map(i => i.aisle)])];
+      const extraAisles = [...new Set(
+        items
+          .map(i => i.aisle)
+          .filter(a => a && a !== OTHER_AISLE && !AISLES.some(known => norm(known) === norm(a)))
+      )];
+      const aislesToShow = [...AISLES, ...extraAisles, OTHER_AISLE];
 
       box.innerHTML = aislesToShow.map(aisle => {
         const aisleItems = items.filter(i => i.aisle === aisle);
@@ -2048,15 +2086,17 @@
     document.getElementById("aisle-mem-form").addEventListener("submit", e => {
       e.preventDefault();
       const prod = document.getElementById("mem-product").value.trim();
-      const aisle = document.getElementById("mem-aisle").value;
-      if (!prod) return;
+      const aisle = matchKnownAisle(document.getElementById("mem-aisle").value);
+      if (!prod || !aisle) return;
       state.aisleMemory[norm(prod)] = aisle;
       e.target.reset();
       saveState();
     });
 
     function updateMemoryAisle(key, newAisle) {
-      state.aisleMemory[key] = newAisle;
+      const matched = matchKnownAisle(newAisle);
+      if (!matched) return;
+      state.aisleMemory[key] = matched;
       saveState();
     }
 
@@ -2070,7 +2110,7 @@
       const entries = Object.entries(state.aisleMemory).sort((a, b) => a[0].localeCompare(b[0]));
 
       if (entries.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; color:var(--muted); padding:28px;">Ainda não há produtos guardados. Ao criar uma receita com um produto novo, o corredor escolhido ficará aqui.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="3" style="text-align:center; color:var(--muted); padding:28px;">Ainda não há produtos guardados. Adicione um produto aqui ou ao guardar uma receita com corredor escolhido.</td></tr>`;
         return;
       }
 
