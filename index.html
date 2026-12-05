@@ -779,11 +779,13 @@
             <option value="">Todas as Etiquetas</option>
           </select>
           <input type="number" id="filter-max-time" min="1" placeholder="Tempo máx. (min)" title="Mostrar receitas com duração menor ou igual a este valor" style="width: 155px;" />
+        </div>
+        <div class="toolbar-group">
           <button type="button" class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) com receitas empilhadas em A:K">📊 Modelo Excel</button>
           <button type="button" class="btn btn-sm" id="btn-import-excel-tpl" title="Importar ficheiro Excel (CSV) com uma ou várias receitas">📥 Importar Excel</button>
           <input type="file" id="import-excel-input" accept=".csv,text/csv" style="display:none" />
+          <button class="btn btn-primary" id="btn-open-new-recipe">+ Nova Receita</button>
         </div>
-        <button class="btn btn-primary" id="btn-open-new-recipe">+ Nova Receita</button>
       </div>
 
       <div id="board-view" class="board"></div>
