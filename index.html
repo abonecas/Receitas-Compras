@@ -7,8 +7,8 @@
   <style>
     :root {
       --bg: #f4f6f9;
-      --surface: #ffffff;
-      --surface-alt: #eef1f5;
+      --surface: rgba(255, 255, 255, 0.96);
+      --surface-alt: rgba(238, 241, 245, 0.94);
       --text: #1c222b;
       --muted: #616a76;
       --border: #dce1e8;
@@ -20,7 +20,7 @@
       --danger: #b91c1c;
       --danger-soft: #fee2e2;
       --radius: 10px;
-      --shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+      --shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
     }
 
     * {
@@ -31,14 +31,19 @@
     }
 
     body {
-      background: var(--bg);
+      background:
+        linear-gradient(rgba(244, 246, 249, 0.78), rgba(244, 246, 249, 0.84)),
+        url("walpaper.jpg") center / cover fixed no-repeat;
+      background-color: var(--bg);
       color: var(--text);
       line-height: 1.5;
+      min-height: 100vh;
       padding-bottom: 64px;
     }
 
     header {
       background: var(--surface);
+      backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
@@ -94,7 +99,7 @@
     }
 
     .tab-btn.active {
-      background: var(--surface);
+      background: #ffffff;
       color: var(--primary);
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
     }
@@ -150,7 +155,7 @@
     input[type="date"],
     select,
     textarea {
-      background: var(--surface);
+      background: #ffffff;
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -168,7 +173,7 @@
 
     .btn {
       border: 1px solid var(--border);
-      background: var(--surface);
+      background: #ffffff;
       color: var(--text);
       border-radius: 8px;
       padding: 8px 13px;
@@ -198,7 +203,7 @@
     .btn-danger {
       color: var(--danger);
       border-color: #fecaca;
-      background: var(--surface);
+      background: #ffffff;
     }
 
     .btn-danger:hover {
@@ -224,6 +229,7 @@
       max-width: 320px;
       flex: 1;
       background: var(--surface-alt);
+      backdrop-filter: blur(6px);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 12px;
@@ -240,7 +246,7 @@
     }
 
     .recipe-card {
-      background: var(--surface);
+      background: #ffffff;
       border: 1px solid var(--border);
       border-radius: 9px;
       overflow: hidden;
@@ -342,6 +348,7 @@
     /* Panel & Table */
     .panel {
       background: var(--surface);
+      backdrop-filter: blur(6px);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       box-shadow: var(--shadow);
@@ -417,10 +424,11 @@
       padding: 7px;
       border-right: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.9);
     }
 
     .cal-day.muted-day {
-      background: #fafafa;
+      background: rgba(250, 250, 250, 0.8);
       color: #9ca3af;
     }
 
@@ -449,6 +457,7 @@
 
     .aisle-card {
       background: var(--surface);
+      backdrop-filter: blur(6px);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       overflow: hidden;
@@ -480,7 +489,7 @@
 
     .shop-row.bought {
       opacity: 0.55;
-      background: #fafafa;
+      background: rgba(250, 250, 250, 0.85);
     }
 
     .shop-row.bought .shop-name {
@@ -535,7 +544,7 @@
     }
 
     .modal {
-      background: var(--surface);
+      background: #ffffff;
       border-radius: 12px;
       width: 100%;
       max-width: 780px;
@@ -549,7 +558,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: var(--surface);
+      background: #ffffff;
     }
 
     .modal-head {
@@ -618,6 +627,7 @@
 
     .empty {
       background: var(--surface);
+      backdrop-filter: blur(6px);
       border: 1px dashed var(--border);
       border-radius: var(--radius);
       padding: 42px 20px;
@@ -685,9 +695,12 @@
           <select id="filter-type">
             <option value="">Todos os Tipos de Refeição</option>
           </select>
+          <button type="button" class="btn btn-sm" id="btn-edit-type" title="Editar tipo de refeição selecionado">✏️ Tipo</button>
+          <button type="button" class="btn btn-sm btn-danger" id="btn-delete-type" title="Apagar tipo de refeição selecionado">🗑️ Tipo</button>
           <select id="filter-label">
             <option value="">Todas as Etiquetas</option>
           </select>
+          <input type="number" id="filter-max-time" min="1" placeholder="Tempo máx. (min)" title="Mostrar receitas com duração menor ou igual a este valor" style="width: 155px;" />
         </div>
         <button class="btn btn-primary" id="btn-open-new-recipe">+ Nova Receita</button>
       </div>
@@ -907,7 +920,7 @@
       "Quantidade",
       "Unidade"
     ];
-    const BLOCK_SIZE = RECIPE_HEADERS.length; // 11 colunas por receita (A:K, L:V, W:AG...)
+    const BLOCK_SIZE = RECIPE_HEADERS.length;
 
     const STORAGE_KEY = "receitas_compras_v1";
 
@@ -934,7 +947,13 @@
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return defaultState();
-        return { ...defaultState(), ...JSON.parse(raw) };
+        const parsed = { ...defaultState(), ...JSON.parse(raw) };
+        parsed.mealTypes = (parsed.mealTypes || []).filter(t => t && t !== "Sem Tipo");
+        parsed.recipes = (parsed.recipes || []).map(r => ({
+          ...r,
+          mealType: r.mealType === "Sem Tipo" ? "" : r.mealType
+        }));
+        return parsed;
       } catch {
         return defaultState();
       }
@@ -990,6 +1009,11 @@
       return [...new Set([...state.labels, ...fromRecipes])];
     }
 
+    function getAllMealTypes() {
+      const fromRecipes = state.recipes.map(r => r.mealType).filter(t => t && t !== "Sem Tipo");
+      return [...new Set([...state.mealTypes.filter(t => t && t !== "Sem Tipo"), ...fromRecipes])];
+    }
+
     // =========================================================
     // NAVEGAÇÃO ENTRE SECÇÕES
     // =========================================================
@@ -1004,6 +1028,47 @@
     });
 
     // =========================================================
+    // EDITAR E APAGAR TIPO DE REFEIÇÃO
+    // =========================================================
+    document.getElementById("btn-edit-type").addEventListener("click", () => {
+      const sel = document.getElementById("filter-type");
+      const current = sel.value;
+      if (!current) {
+        alert("Selecione primeiro um Tipo de Refeição no filtro para o editar.");
+        return;
+      }
+      const updated = prompt("Novo nome para o Tipo de Refeição:", current);
+      if (!updated || !updated.trim()) return;
+      const clean = updated.trim();
+      if (clean === current) return;
+
+      state.mealTypes = state.mealTypes.map(t => (t === current ? clean : t));
+      if (!state.mealTypes.includes(clean)) state.mealTypes.push(clean);
+      state.recipes.forEach(r => {
+        if (r.mealType === current) r.mealType = clean;
+      });
+      sel.value = clean;
+      saveState();
+    });
+
+    document.getElementById("btn-delete-type").addEventListener("click", () => {
+      const sel = document.getElementById("filter-type");
+      const current = sel.value;
+      if (!current) {
+        alert("Selecione primeiro um Tipo de Refeição no filtro para o apagar.");
+        return;
+      }
+      if (!confirm(`Apagar o Tipo de Refeição "${current}"?`)) return;
+
+      state.mealTypes = state.mealTypes.filter(t => t !== current);
+      state.recipes.forEach(r => {
+        if (r.mealType === current) r.mealType = "";
+      });
+      sel.value = "";
+      saveState();
+    });
+
+    // =========================================================
     // SECÇÃO 1: RECEITAS & BOARD
     // =========================================================
     function renderFilters() {
@@ -1012,9 +1077,7 @@
       const curType = typeSel.value;
       const curLabel = labelSel.value;
 
-      const typesFromRecipes = state.recipes.map(r => r.mealType).filter(Boolean);
-      const allTypes = [...new Set([...state.mealTypes, ...typesFromRecipes])];
-
+      const allTypes = getAllMealTypes();
       typeSel.innerHTML = `<option value="">Todos os Tipos de Refeição</option>` +
         allTypes.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
       typeSel.value = allTypes.includes(curType) ? curType : "";
@@ -1031,10 +1094,17 @@
       const q = norm(document.getElementById("filter-search").value);
       const fType = document.getElementById("filter-type").value;
       const fLabel = document.getElementById("filter-label").value;
+      const maxTimeRaw = document.getElementById("filter-max-time").value;
+      const maxTime = maxTimeRaw !== "" ? Number(maxTimeRaw) : null;
 
       const filtered = state.recipes.filter(r => {
         if (fType && r.mealType !== fType) return false;
         if (fLabel && !(r.labels || []).includes(fLabel)) return false;
+        if (maxTime !== null && !Number.isNaN(maxTime)) {
+          if (r.time === null || r.time === undefined || r.time === "" || Number(r.time) > maxTime) {
+            return false;
+          }
+        }
         if (q) {
           const inName = norm(r.name).includes(q);
           const inIng = (r.ingredients || []).some(i => norm(i.name).includes(q));
@@ -1043,23 +1113,19 @@
         return true;
       });
 
-      if (state.recipes.length === 0) {
+      const allTypes = getAllMealTypes();
+      const cols = fType ? [fType] : allTypes;
+
+      if (cols.length === 0) {
         board.innerHTML = `<div class="empty" style="width:100%;">
-          <p style="margin-bottom:12px;">Ainda não tem receitas guardadas.</p>
-          <button class="btn btn-primary" onclick="openRecipeModal()">+ Criar Primeira Receita</button>
+          <p style="margin-bottom:12px;">Ainda não tem tipos de refeição nem receitas. Crie uma receita ou adicione um tipo.</p>
+          <button class="btn btn-primary" onclick="openRecipeModal()">+ Criar Receita</button>
         </div>`;
         return;
       }
 
-      const typesFromRecipes = filtered.map(r => r.mealType).filter(Boolean);
-      const cols = fType
-        ? [fType]
-        : [...new Set([...state.mealTypes, ...typesFromRecipes])];
-
-      if (cols.length === 0) cols.push("Sem Tipo");
-
       board.innerHTML = cols.map(colName => {
-        const items = filtered.filter(r => (r.mealType || "Sem Tipo") === colName);
+        const items = filtered.filter(r => r.mealType === colName);
         return `
           <div class="board-col">
             <div class="board-col-head">
@@ -1147,8 +1213,7 @@
       document.getElementById("ing-editor").innerHTML = "";
       formTags = [];
 
-      const typesFromRecipes = state.recipes.map(r => r.mealType).filter(Boolean);
-      const allTypes = [...new Set([...state.mealTypes, ...typesFromRecipes])];
+      const allTypes = getAllMealTypes();
       const typeSelect = document.getElementById("rec-type");
       typeSelect.innerHTML = allTypes
         .map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
@@ -1341,8 +1406,9 @@
     document.getElementById("btn-add-ing").addEventListener("click", () => addIngredientEditorRow());
 
     function finalizeRecipeData(recData) {
-      if (recData.mealType && !state.mealTypes.includes(recData.mealType)) {
-        state.mealTypes.push(recData.mealType);
+      const cleanType = recData.mealType && recData.mealType !== "Sem Tipo" ? recData.mealType : "";
+      if (cleanType && !state.mealTypes.includes(cleanType)) {
+        state.mealTypes.push(cleanType);
       }
       (recData.labels || []).forEach(lbl => {
         if (!state.labels.includes(lbl)) state.labels.push(lbl);
@@ -1358,7 +1424,7 @@
       return {
         id: recData.id || "rec_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
         name: recData.name,
-        mealType: recData.mealType,
+        mealType: cleanType,
         labels: [...(recData.labels || [])],
         time: recData.time || null,
         portions: Math.max(1, Number(recData.portions) || 1),
@@ -1456,7 +1522,6 @@
     }
 
     document.getElementById("btn-export-excel-tpl").addEventListener("click", () => {
-      // Exporta 3 blocos de 11 colunas lado a lado: A:K, L:V, W:AG
       const numBlocks = 3;
       const headerRow = [];
       for (let b = 0; b < numBlocks; b++) {
@@ -1557,7 +1622,7 @@
             if (name || ingredients.length > 0) {
               extractedRecipes.push({
                 name: name || "Receita Importada",
-                mealType: mealType || state.mealTypes[0] || "Sem Tipo",
+                mealType: mealType && mealType !== "Sem Tipo" ? mealType : (state.mealTypes[0] || ""),
                 labels,
                 time,
                 portions,
@@ -1994,7 +2059,7 @@
       reader.onload = () => {
         try {
           const parsed = JSON.parse(reader.result);
-          state = { ...defaultState(), ...parsed };
+          state = loadStateFromObject(parsed);
           saveState();
         } catch {
           alert("Ficheiro JSON inválido.");
@@ -2004,12 +2069,23 @@
       e.target.value = "";
     });
 
+    function loadStateFromObject(parsed) {
+      const merged = { ...defaultState(), ...(parsed || {}) };
+      merged.mealTypes = (merged.mealTypes || []).filter(t => t && t !== "Sem Tipo");
+      merged.recipes = (merged.recipes || []).map(r => ({
+        ...r,
+        mealType: r.mealType === "Sem Tipo" ? "" : r.mealType
+      }));
+      return merged;
+    }
+
     // =========================================================
     // FILTROS & RENDER GLOBAL
     // =========================================================
     document.getElementById("filter-search").addEventListener("input", renderBoard);
     document.getElementById("filter-type").addEventListener("change", renderBoard);
     document.getElementById("filter-label").addEventListener("change", renderBoard);
+    document.getElementById("filter-max-time").addEventListener("input", renderBoard);
 
     function renderAll() {
       const pendingShop = buildShoppingItems().filter(i => !i.bought).length;
