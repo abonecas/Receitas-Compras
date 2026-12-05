@@ -425,11 +425,18 @@
       border-right: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
       background: rgba(255, 255, 255, 0.9);
+      transition: background 0.15s ease;
     }
 
     .cal-day.muted-day {
       background: rgba(250, 250, 250, 0.8);
       color: #9ca3af;
+    }
+
+    .cal-day.drag-over {
+      background: var(--primary-soft);
+      outline: 2px dashed var(--primary);
+      outline-offset: -2px;
     }
 
     .cal-num {
@@ -445,7 +452,12 @@
       border-radius: 5px;
       font-size: 0.76rem;
       margin-bottom: 4px;
-      cursor: pointer;
+      cursor: grab;
+    }
+
+    .cal-item:active {
+      cursor: grabbing;
+      opacity: 0.75;
     }
 
     /* Shopping List */
@@ -932,6 +944,8 @@
     let formTags = [];
     let calDate = new Date(state.calYear || new Date().getFullYear(), state.calMonth ?? new Date().getMonth(), 1);
     let activeDetailId = null;
+    let draggedWeeklyIndex = null;
+    let suppressNextCalClick = false;
 
     function normalizeMealTypeName(val) {
       const clean = (val || "").trim();
@@ -1864,6 +1878,14 @@
       }
     }
 
+    function handleCalendarItemClick(event, recipeId) {
+      if (suppressNextCalClick) {
+        event.preventDefault();
+        return;
+      }
+      openDetailModal(recipeId);
+    }
+
     function renderCalendar() {
       const year = calDate.getFullYear();
       const month = calDate.getMonth();
@@ -1886,15 +1908,14 @@
         const isOther = cellDate.getMonth() !== month;
 
         const dayEvents = state.weekly
-          .filter(w => w.date === iso)
-          .map(w => ({ w, rec: state.recipes.find(r => r.id === w.recipeId) }))
-          .filter(x => x.rec);
+          .map((w, weeklyIdx) => ({ w, weeklyIdx, rec: state.recipes.find(r => r.id === w.recipeId) }))
+          .filter(x => x.rec && x.w.date === iso);
 
         html += `
-          <div class="cal-day ${isOther ? "muted-day" : ""}">
+          <div class="cal-day ${isOther ? "muted-day" : ""}" data-date="${iso}">
             <div class="cal-num">${cellDate.getDate()}</div>
-            ${dayEvents.map(({ w, rec }) => `
-              <div class="cal-item" onclick="openDetailModal('${rec.id}')">
+            ${dayEvents.map(({ w, weeklyIdx, rec }) => `
+              <div class="cal-item" draggable="true" data-weekly-index="${weeklyIdx}" onclick="handleCalendarItemClick(event, '${rec.id}')">
                 <strong>${escapeHtml(rec.name)}</strong>
                 <span>${w.doses} ${w.doses == 1 ? "dose" : "doses"} (${formatNum(w.doses * (rec.portions || 1))} p.)</span>
               </div>
@@ -1903,7 +1924,59 @@
         `;
       }
 
-      document.getElementById("cal-grid").innerHTML = html;
+      const calGrid = document.getElementById("cal-grid");
+      calGrid.innerHTML = html;
+
+      calGrid.querySelectorAll(".cal-item").forEach(itemEl => {
+        itemEl.addEventListener("dragstart", e => {
+          draggedWeeklyIndex = Number(itemEl.dataset.weeklyIndex);
+          suppressNextCalClick = true;
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", String(draggedWeeklyIndex));
+          }
+        });
+
+        itemEl.addEventListener("dragend", () => {
+          draggedWeeklyIndex = null;
+          calGrid.querySelectorAll(".cal-day.drag-over").forEach(d => d.classList.remove("drag-over"));
+          setTimeout(() => {
+            suppressNextCalClick = false;
+          }, 0);
+        });
+      });
+
+      calGrid.querySelectorAll(".cal-day").forEach(dayEl => {
+        dayEl.addEventListener("dragover", e => {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          dayEl.classList.add("drag-over");
+        });
+
+        dayEl.addEventListener("dragleave", e => {
+          if (!dayEl.contains(e.relatedTarget)) {
+            dayEl.classList.remove("drag-over");
+          }
+        });
+
+        dayEl.addEventListener("drop", e => {
+          e.preventDefault();
+          dayEl.classList.remove("drag-over");
+
+          const rawIdx = draggedWeeklyIndex !== null
+            ? draggedWeeklyIndex
+            : Number(e.dataTransfer ? e.dataTransfer.getData("text/plain") : NaN);
+          const targetDate = dayEl.dataset.date;
+
+          draggedWeeklyIndex = null;
+
+          if (Number.isNaN(rawIdx) || !state.weekly[rawIdx] || !targetDate) return;
+          if (state.weekly[rawIdx].date === targetDate) return;
+
+          state.weekly[rawIdx].date = targetDate;
+          saveState();
+        });
+      });
     }
 
     document.getElementById("cal-prev").addEventListener("click", () => {
