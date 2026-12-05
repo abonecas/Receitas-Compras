@@ -1520,7 +1520,7 @@
     });
 
     // =========================================================
-    // EXCEL TEMPLATE (CSV) EMPILHADO EM A:K
+    // EXCEL TEMPLATE (CSV) EMPILHADO EM A:K (MULTI-LINHA SEGURO)
     // =========================================================
     function csvEscape(val) {
       const s = String(val ?? "");
@@ -1530,14 +1530,24 @@
       return s;
     }
 
-    function parseCsvLine(line) {
-      const result = [];
+    function parseCsvRows(text) {
+      const rows = [];
+      let row = [];
       let cur = "";
       let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
+
+      const firstBreak = text.search(/\r?\n/);
+      const headerSample = firstBreak >= 0 ? text.slice(0, firstBreak) : text;
+      const semiCount = (headerSample.match(/;/g) || []).length;
+      const commaCount = (headerSample.match(/,/g) || []).length;
+      const delimiter = semiCount >= commaCount ? ";" : ",";
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+
         if (inQuotes) {
-          if (ch === '"' && line[i + 1] === '"') {
+          if (ch === '"' && next === '"') {
             cur += '"';
             i++;
           } else if (ch === '"') {
@@ -1548,16 +1558,32 @@
         } else {
           if (ch === '"') {
             inQuotes = true;
-          } else if (ch === ";" || ch === ",") {
-            result.push(cur);
+          } else if (ch === delimiter) {
+            row.push(cur);
+            cur = "";
+          } else if (ch === "\r" && next === "\n") {
+            row.push(cur);
+            rows.push(row);
+            row = [];
+            cur = "";
+            i++;
+          } else if (ch === "\n" || ch === "\r") {
+            row.push(cur);
+            rows.push(row);
+            row = [];
             cur = "";
           } else {
             cur += ch;
           }
         }
       }
-      result.push(cur);
-      return result;
+
+      if (cur.length > 0 || row.length > 0) {
+        row.push(cur);
+        rows.push(row);
+      }
+
+      return rows.filter(r => r.some(cell => (cell || "").trim() !== ""));
     }
 
     document.getElementById("btn-export-excel-tpl").addEventListener("click", () => {
@@ -1593,13 +1619,13 @@
       reader.onload = () => {
         try {
           const text = String(reader.result || "").replace(/^\uFEFF/, "");
-          const lines = text.split(/\r?\n/).filter(l => l.trim() !== "");
-          if (lines.length < 2) {
+          const allRows = parseCsvRows(text);
+          if (allRows.length < 2) {
             alert("O ficheiro não tem linhas de dados.");
             return;
           }
 
-          const dataRows = lines.slice(1).map(parseCsvLine);
+          const dataRows = allRows.slice(1);
           const extractedRecipes = [];
           let current = null;
 
@@ -1614,7 +1640,7 @@
                 portions: current.portions,
                 source: current.source,
                 ingredients: current.ingredients,
-                instructions: current.instructionsParts.join("\n")
+                instructions: current.instructionsParts.join("\n").trim()
               });
             }
             current = null;
