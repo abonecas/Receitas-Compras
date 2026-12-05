@@ -38,7 +38,8 @@
       color: var(--text);
       line-height: 1.5;
       min-height: 100vh;
-      padding-bottom: 64px;
+      display: flex;
+      flex-direction: column;
     }
 
     header {
@@ -71,10 +72,14 @@
       gap: 8px;
     }
 
+    .mobile-menu-btn {
+      display: none;
+    }
+
     .tabs {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px;
+      gap: 6px;
       background: var(--surface-alt);
       padding: 4px;
       border-radius: var(--radius);
@@ -85,13 +90,13 @@
       background: transparent;
       color: var(--muted);
       font-weight: 600;
-      font-size: 0.9rem;
-      padding: 8px 14px;
+      font-size: 0.92rem;
+      padding: 8px 16px;
       border-radius: 7px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
     }
 
     .tab-btn:hover {
@@ -113,16 +118,12 @@
       border-radius: 999px;
     }
 
-    .header-tools {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
     main {
       max-width: 1380px;
+      width: 100%;
       margin: 24px auto;
       padding: 0 20px;
+      flex: 1;
     }
 
     .section {
@@ -239,10 +240,41 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       font-weight: 700;
       font-size: 0.92rem;
       margin-bottom: 12px;
       padding: 0 2px;
+    }
+
+    .board-col-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .col-icon-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 3px 6px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      line-height: 1;
+      opacity: 0.75;
+      transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    .col-icon-btn:hover {
+      opacity: 1;
+      background: rgba(255, 255, 255, 0.9);
+      color: var(--text);
+    }
+
+    .col-icon-btn.del:hover {
+      color: var(--danger);
+      background: var(--danger-soft);
     }
 
     .recipe-card {
@@ -539,6 +571,33 @@
       white-space: nowrap;
     }
 
+    /* Footer (Subtle JSON Backup) */
+    footer.page-footer {
+      max-width: 1380px;
+      width: 100%;
+      margin: 28px auto 24px;
+      padding: 14px 20px 0;
+      border-top: 1px solid rgba(220, 225, 232, 0.75);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+
+    .footer-tools {
+      display: flex;
+      gap: 8px;
+      opacity: 0.78;
+      transition: opacity 0.15s ease;
+    }
+
+    .footer-tools:hover {
+      opacity: 1;
+    }
+
     /* Modal */
     .backdrop {
       position: fixed;
@@ -648,6 +707,21 @@
     }
 
     @media (max-width: 768px) {
+      .mobile-menu-btn {
+        display: inline-flex;
+      }
+      .tabs {
+        display: none;
+        width: 100%;
+        flex-direction: column;
+      }
+      .tabs.open {
+        display: flex;
+      }
+      .tab-btn {
+        width: 100%;
+        justify-content: space-between;
+      }
       .form-grid {
         grid-template-columns: 1fr;
       }
@@ -669,7 +743,11 @@
     <div class="header-inner">
       <div class="brand">🍽️ Receitas & Lista de Compras</div>
 
-      <nav class="tabs">
+      <button type="button" class="btn btn-sm mobile-menu-btn" id="btn-mobile-menu" aria-expanded="false" aria-controls="main-tabs">
+        ☰ Menu
+      </button>
+
+      <nav class="tabs" id="main-tabs">
         <button class="tab-btn active" data-tab="recipes">
           Receitas <span class="badge" id="badge-recipes">0</span>
         </button>
@@ -683,16 +761,6 @@
           Corredores <span class="badge" id="badge-aisles">0</span>
         </button>
       </nav>
-
-      <div class="header-tools">
-        <button class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) com receitas empilhadas em A:K">📊 Modelo Excel</button>
-        <button class="btn btn-sm" id="btn-import-excel-tpl" title="Importar ficheiro Excel (CSV) com uma ou várias receitas">📥 Importar Excel</button>
-        <input type="file" id="import-excel-input" accept=".csv,text/csv" style="display:none" />
-
-        <button class="btn btn-sm" id="btn-export">Exportar JSON</button>
-        <button class="btn btn-sm" id="btn-import">Importar JSON</button>
-        <input type="file" id="import-input" accept=".json" style="display:none" />
-      </div>
     </div>
   </header>
 
@@ -707,12 +775,13 @@
           <select id="filter-type">
             <option value="">Todos os Tipos de Refeição</option>
           </select>
-          <button type="button" class="btn btn-sm" id="btn-edit-type" title="Editar tipo de refeição selecionado">✏️ Tipo</button>
-          <button type="button" class="btn btn-sm btn-danger" id="btn-delete-type" title="Apagar tipo de refeição selecionado">🗑️ Tipo</button>
           <select id="filter-label">
             <option value="">Todas as Etiquetas</option>
           </select>
           <input type="number" id="filter-max-time" min="1" placeholder="Tempo máx. (min)" title="Mostrar receitas com duração menor ou igual a este valor" style="width: 155px;" />
+          <button type="button" class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) com receitas empilhadas em A:K">📊 Modelo Excel</button>
+          <button type="button" class="btn btn-sm" id="btn-import-excel-tpl" title="Importar ficheiro Excel (CSV) com uma ou várias receitas">📥 Importar Excel</button>
+          <input type="file" id="import-excel-input" accept=".csv,text/csv" style="display:none" />
         </div>
         <button class="btn btn-primary" id="btn-open-new-recipe">+ Nova Receita</button>
       </div>
@@ -807,6 +876,15 @@
       </div>
     </section>
   </main>
+
+  <footer class="page-footer">
+    <span>Cópia de segurança dos dados</span>
+    <div class="footer-tools">
+      <button type="button" class="btn btn-sm" id="btn-export">Exportar JSON</button>
+      <button type="button" class="btn btn-sm" id="btn-import">Importar JSON</button>
+      <input type="file" id="import-input" accept=".json" style="display:none" />
+    </div>
+  </footer>
 
   <!-- MODAL CRIAR / EDITAR RECEITA -->
   <div class="backdrop" id="recipe-modal">
@@ -1085,32 +1163,33 @@
     }
 
     // =========================================================
-    // NAVEGAÇÃO ENTRE SECÇÕES
+    // NAVEGAÇÃO ENTRE SECÇÕES & MENU MOBILE
     // =========================================================
+    const mobileMenuBtn = document.getElementById("btn-mobile-menu");
+    const mainTabs = document.getElementById("main-tabs");
+
+    mobileMenuBtn.addEventListener("click", () => {
+      const isOpen = mainTabs.classList.toggle("open");
+      mobileMenuBtn.setAttribute("aria-expanded", String(isOpen));
+    });
+
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
         document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
         btn.classList.add("active");
         document.getElementById("sec-" + btn.dataset.tab).classList.add("active");
+        mainTabs.classList.remove("open");
+        mobileMenuBtn.setAttribute("aria-expanded", "false");
         renderAll();
       });
     });
 
     // =========================================================
-    // EDITAR E APAGAR TIPO DE REFEIÇÃO
+    // EDITAR E APAGAR TIPO DE REFEIÇÃO NO TOPO DA COLUNA
     // =========================================================
-    document.getElementById("btn-edit-type").addEventListener("click", () => {
-      const sel = document.getElementById("filter-type");
-      const current = sel.value;
-      if (!current) {
-        alert("Selecione primeiro um Tipo de Refeição no filtro para o editar.");
-        return;
-      }
-      if (current === DEFAULT_COLUMN) {
-        alert(`A coluna "${DEFAULT_COLUMN}" é fixa e não pode ser editada.`);
-        return;
-      }
+    function editMealTypeColumn(current) {
+      if (!current || current === DEFAULT_COLUMN) return;
       const updated = prompt("Novo nome para o Tipo de Refeição:", current);
       if (!updated || !updated.trim()) return;
       const clean = updated.trim();
@@ -1126,21 +1205,16 @@
           r.mealType = targetType;
         }
       });
-      sel.value = targetType;
-      saveState();
-    });
 
-    document.getElementById("btn-delete-type").addEventListener("click", () => {
-      const sel = document.getElementById("filter-type");
-      const current = sel.value;
-      if (!current) {
-        alert("Selecione primeiro um Tipo de Refeição no filtro para o apagar.");
-        return;
+      const filterSel = document.getElementById("filter-type");
+      if (filterSel.value === current) {
+        filterSel.value = targetType;
       }
-      if (current === DEFAULT_COLUMN) {
-        alert(`A coluna "${DEFAULT_COLUMN}" está sempre ativa e não pode ser apagada.`);
-        return;
-      }
+      saveState();
+    }
+
+    function deleteMealTypeColumn(current) {
+      if (!current || current === DEFAULT_COLUMN) return;
       if (!confirm(`Apagar o Tipo de Refeição "${current}"? As receitas associadas passam para "${DEFAULT_COLUMN}".`)) return;
 
       state.mealTypes = state.mealTypes.filter(t => t !== current);
@@ -1149,9 +1223,13 @@
           r.mealType = DEFAULT_COLUMN;
         }
       });
-      sel.value = "";
+
+      const filterSel = document.getElementById("filter-type");
+      if (filterSel.value === current) {
+        filterSel.value = "";
+      }
       saveState();
-    });
+    }
 
     // =========================================================
     // SECÇÃO 1: RECEITAS & BOARD
@@ -1203,11 +1281,20 @@
 
       board.innerHTML = cols.map(colName => {
         const items = filtered.filter(r => normalizeMealTypeName(r.mealType) === colName);
+        const safeColArg = colName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const isEditableCol = colName !== DEFAULT_COLUMN;
+
         return `
           <div class="board-col">
             <div class="board-col-head">
               <span>${escapeHtml(colName)}</span>
-              <span class="badge">${items.length}</span>
+              <div class="board-col-actions">
+                ${isEditableCol ? `
+                  <button type="button" class="col-icon-btn" onclick="editMealTypeColumn('${safeColArg}')" title="Editar Tipo de Refeição">✏️</button>
+                  <button type="button" class="col-icon-btn del" onclick="deleteMealTypeColumn('${safeColArg}')" title="Apagar Tipo de Refeição">🗑️</button>
+                ` : ""}
+                <span class="badge">${items.length}</span>
+              </div>
             </div>
             ${items.map(r => {
               const inWeek = state.weekly.some(w => w.recipeId === r.id);
