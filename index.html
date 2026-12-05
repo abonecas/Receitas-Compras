@@ -673,7 +673,7 @@
       </nav>
 
       <div class="header-tools">
-        <button class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) com blocos A:K, L:V, W:AG...">📊 Modelo Excel</button>
+        <button class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) com receitas empilhadas em A:K">📊 Modelo Excel</button>
         <button class="btn btn-sm" id="btn-import-excel-tpl" title="Importar ficheiro Excel (CSV) com uma ou várias receitas">📥 Importar Excel</button>
         <input type="file" id="import-excel-input" accept=".csv,text/csv" style="display:none" />
 
@@ -907,6 +907,8 @@
       "Padaria"
     ];
 
+    const DEFAULT_COLUMN = "Geral";
+
     const RECIPE_HEADERS = [
       "Nome",
       "Tipo de Refeicao",
@@ -920,7 +922,7 @@
       "Quantidade",
       "Unidade"
     ];
-    const BLOCK_SIZE = RECIPE_HEADERS.length;
+    const RECIPE_COLS_COUNT = RECIPE_HEADERS.length;
 
     const STORAGE_KEY = "receitas_compras_v1";
 
@@ -928,6 +930,12 @@
     let formTags = [];
     let calDate = new Date(state.calYear || new Date().getFullYear(), state.calMonth ?? new Date().getMonth(), 1);
     let activeDetailId = null;
+
+    function normalizeMealTypeName(val) {
+      const clean = (val || "").trim();
+      if (!clean || clean === "Sem Tipo") return DEFAULT_COLUMN;
+      return clean;
+    }
 
     function defaultState() {
       return {
@@ -943,17 +951,25 @@
       };
     }
 
+    function loadStateFromObject(parsed) {
+      const merged = { ...defaultState(), ...(parsed || {}) };
+      merged.mealTypes = [...new Set(
+        (merged.mealTypes || [])
+          .map(t => (t || "").trim())
+          .filter(t => t && t !== "Sem Tipo" && t !== DEFAULT_COLUMN)
+      )];
+      merged.recipes = (merged.recipes || []).map(r => ({
+        ...r,
+        mealType: normalizeMealTypeName(r.mealType)
+      }));
+      return merged;
+    }
+
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return defaultState();
-        const parsed = { ...defaultState(), ...JSON.parse(raw) };
-        parsed.mealTypes = (parsed.mealTypes || []).filter(t => t && t !== "Sem Tipo");
-        parsed.recipes = (parsed.recipes || []).map(r => ({
-          ...r,
-          mealType: r.mealType === "Sem Tipo" ? "" : r.mealType
-        }));
-        return parsed;
+        return loadStateFromObject(JSON.parse(raw));
       } catch {
         return defaultState();
       }
@@ -1009,9 +1025,22 @@
       return [...new Set([...state.labels, ...fromRecipes])];
     }
 
-    function getAllMealTypes() {
-      const fromRecipes = state.recipes.map(r => r.mealType).filter(t => t && t !== "Sem Tipo");
-      return [...new Set([...state.mealTypes.filter(t => t && t !== "Sem Tipo"), ...fromRecipes])];
+    function getCustomMealTypes() {
+      const fromRecipes = state.recipes
+        .map(r => normalizeMealTypeName(r.mealType))
+        .filter(t => t && t !== DEFAULT_COLUMN);
+      return [...new Set([
+        ...state.mealTypes.filter(t => t && t !== DEFAULT_COLUMN),
+        ...fromRecipes
+      ])];
+    }
+
+    function getSelectableMealTypes() {
+      return [DEFAULT_COLUMN, ...getCustomMealTypes()];
+    }
+
+    function getBoardColumns() {
+      return [...getCustomMealTypes(), DEFAULT_COLUMN];
     }
 
     // =========================================================
@@ -1037,17 +1066,26 @@
         alert("Selecione primeiro um Tipo de Refeição no filtro para o editar.");
         return;
       }
+      if (current === DEFAULT_COLUMN) {
+        alert(`A coluna "${DEFAULT_COLUMN}" é fixa e não pode ser editada.`);
+        return;
+      }
       const updated = prompt("Novo nome para o Tipo de Refeição:", current);
       if (!updated || !updated.trim()) return;
       const clean = updated.trim();
       if (clean === current) return;
 
-      state.mealTypes = state.mealTypes.map(t => (t === current ? clean : t));
-      if (!state.mealTypes.includes(clean)) state.mealTypes.push(clean);
+      const targetType = clean === "Sem Tipo" ? DEFAULT_COLUMN : clean;
+      state.mealTypes = state.mealTypes.map(t => (t === current ? targetType : t));
+      if (targetType !== DEFAULT_COLUMN && !state.mealTypes.includes(targetType)) {
+        state.mealTypes.push(targetType);
+      }
       state.recipes.forEach(r => {
-        if (r.mealType === current) r.mealType = clean;
+        if (normalizeMealTypeName(r.mealType) === current) {
+          r.mealType = targetType;
+        }
       });
-      sel.value = clean;
+      sel.value = targetType;
       saveState();
     });
 
@@ -1058,11 +1096,17 @@
         alert("Selecione primeiro um Tipo de Refeição no filtro para o apagar.");
         return;
       }
-      if (!confirm(`Apagar o Tipo de Refeição "${current}"?`)) return;
+      if (current === DEFAULT_COLUMN) {
+        alert(`A coluna "${DEFAULT_COLUMN}" está sempre ativa e não pode ser apagada.`);
+        return;
+      }
+      if (!confirm(`Apagar o Tipo de Refeição "${current}"? As receitas associadas passam para "${DEFAULT_COLUMN}".`)) return;
 
       state.mealTypes = state.mealTypes.filter(t => t !== current);
       state.recipes.forEach(r => {
-        if (r.mealType === current) r.mealType = "";
+        if (normalizeMealTypeName(r.mealType) === current) {
+          r.mealType = DEFAULT_COLUMN;
+        }
       });
       sel.value = "";
       saveState();
@@ -1077,10 +1121,10 @@
       const curType = typeSel.value;
       const curLabel = labelSel.value;
 
-      const allTypes = getAllMealTypes();
+      const selectableTypes = getSelectableMealTypes();
       typeSel.innerHTML = `<option value="">Todos os Tipos de Refeição</option>` +
-        allTypes.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
-      typeSel.value = allTypes.includes(curType) ? curType : "";
+        selectableTypes.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+      typeSel.value = selectableTypes.includes(curType) ? curType : "";
 
       const allLabels = getAllLabels();
       labelSel.innerHTML = `<option value="">Todas as Etiquetas</option>` +
@@ -1098,7 +1142,8 @@
       const maxTime = maxTimeRaw !== "" ? Number(maxTimeRaw) : null;
 
       const filtered = state.recipes.filter(r => {
-        if (fType && r.mealType !== fType) return false;
+        const rType = normalizeMealTypeName(r.mealType);
+        if (fType && rType !== fType) return false;
         if (fLabel && !(r.labels || []).includes(fLabel)) return false;
         if (maxTime !== null && !Number.isNaN(maxTime)) {
           if (r.time === null || r.time === undefined || r.time === "" || Number(r.time) > maxTime) {
@@ -1113,19 +1158,10 @@
         return true;
       });
 
-      const allTypes = getAllMealTypes();
-      const cols = fType ? [fType] : allTypes;
-
-      if (cols.length === 0) {
-        board.innerHTML = `<div class="empty" style="width:100%;">
-          <p style="margin-bottom:12px;">Ainda não tem tipos de refeição nem receitas. Crie uma receita ou adicione um tipo.</p>
-          <button class="btn btn-primary" onclick="openRecipeModal()">+ Criar Receita</button>
-        </div>`;
-        return;
-      }
+      const cols = fType ? [fType] : getBoardColumns();
 
       board.innerHTML = cols.map(colName => {
-        const items = filtered.filter(r => r.mealType === colName);
+        const items = filtered.filter(r => normalizeMealTypeName(r.mealType) === colName);
         return `
           <div class="board-col">
             <div class="board-col-head">
@@ -1213,9 +1249,9 @@
       document.getElementById("ing-editor").innerHTML = "";
       formTags = [];
 
-      const allTypes = getAllMealTypes();
+      const selectableTypes = getSelectableMealTypes();
       const typeSelect = document.getElementById("rec-type");
-      typeSelect.innerHTML = allTypes
+      typeSelect.innerHTML = selectableTypes
         .map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
         .join("");
 
@@ -1225,10 +1261,11 @@
         document.getElementById("recipe-modal-title").textContent = editId ? "Editar Receita" : "Nova Receita (Importada)";
         if (editId) document.getElementById("edit-id").value = editId;
         document.getElementById("rec-name").value = sourceRec.name || "";
-        if (sourceRec.mealType && ![...typeSelect.options].some(o => o.value === sourceRec.mealType)) {
-          typeSelect.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(sourceRec.mealType)}">${escapeHtml(sourceRec.mealType)}</option>`);
+        const recType = normalizeMealTypeName(sourceRec.mealType);
+        if (recType && ![...typeSelect.options].some(o => o.value === recType)) {
+          typeSelect.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(recType)}">${escapeHtml(recType)}</option>`);
         }
-        if (sourceRec.mealType) typeSelect.value = sourceRec.mealType;
+        typeSelect.value = recType;
         formTags = [...(sourceRec.labels || [])];
         document.getElementById("rec-time").value = sourceRec.time || "";
         document.getElementById("rec-portions").value = sourceRec.portions || 4;
@@ -1246,6 +1283,7 @@
         }
       } else {
         document.getElementById("recipe-modal-title").textContent = "Nova Receita";
+        typeSelect.value = DEFAULT_COLUMN;
         addIngredientEditorRow();
       }
 
@@ -1266,14 +1304,15 @@
       const name = prompt("Novo Tipo de Refeição (ex: Prato Principal, Sobremesa, Entrada):");
       if (!name || !name.trim()) return;
       const clean = name.trim();
-      if (!state.mealTypes.includes(clean)) {
-        state.mealTypes.push(clean);
+      const targetType = clean === "Sem Tipo" ? DEFAULT_COLUMN : clean;
+      if (targetType !== DEFAULT_COLUMN && !state.mealTypes.includes(targetType)) {
+        state.mealTypes.push(targetType);
       }
       const sel = document.getElementById("rec-type");
-      if (![...sel.options].some(o => o.value === clean)) {
-        sel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(clean)}">${escapeHtml(clean)}</option>`);
+      if (![...sel.options].some(o => o.value === targetType)) {
+        sel.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(targetType)}">${escapeHtml(targetType)}</option>`);
       }
-      sel.value = clean;
+      sel.value = targetType;
     });
 
     document.getElementById("btn-add-existing-label").addEventListener("click", () => {
@@ -1406,8 +1445,8 @@
     document.getElementById("btn-add-ing").addEventListener("click", () => addIngredientEditorRow());
 
     function finalizeRecipeData(recData) {
-      const cleanType = recData.mealType && recData.mealType !== "Sem Tipo" ? recData.mealType : "";
-      if (cleanType && !state.mealTypes.includes(cleanType)) {
+      const cleanType = normalizeMealTypeName(recData.mealType);
+      if (cleanType !== DEFAULT_COLUMN && !state.mealTypes.includes(cleanType)) {
         state.mealTypes.push(cleanType);
       }
       (recData.labels || []).forEach(lbl => {
@@ -1481,7 +1520,7 @@
     });
 
     // =========================================================
-    // EXCEL TEMPLATE (CSV) MÚLTIPLOS BLOCOS (A:K, L:V, W:AG...)
+    // EXCEL TEMPLATE (CSV) EMPILHADO EM A:K
     // =========================================================
     function csvEscape(val) {
       const s = String(val ?? "");
@@ -1522,35 +1561,23 @@
     }
 
     document.getElementById("btn-export-excel-tpl").addEventListener("click", () => {
-      const numBlocks = 3;
-      const headerRow = [];
-      for (let b = 0; b < numBlocks; b++) {
-        headerRow.push(...RECIPE_HEADERS);
-      }
-
-      const sampleRow1 = [
-        "Receita 1", "Prato Principal", "Caseira", "30", "4", "https://", "1. Preparar\n2. Cozinhar", "Mercearia", "Arroz", "200", "gr",
-        "Receita 2", "Sobremesa", "Doce", "15", "4", "", "1. Misturar", "OPLS", "Leite", "250", "ml",
-        "", "", "", "", "", "", "", "", "", "", ""
+      const rows = [
+        RECIPE_HEADERS,
+        ["Receita 1", "Prato Principal", "Caseira", "30", "4", "https://", "1. Preparar", "Mercearia", "Arroz", "200", "gr"],
+        ["", "", "", "", "", "", "2. Cozinhar", "Frutas e Legumes", "Cebola", "1", "Un"],
+        ["Receita 2", "Sobremesa", "Doce", "15", "4", "", "1. Misturar", "OPLS", "Leite", "250", "ml"],
+        ["", "", "", "", "", "", "", "Mercearia", "Acucar", "100", "gr"]
       ];
 
-      const sampleRow2 = [
-        "", "", "", "", "", "", "", "Frutas e Legumes", "Cebola", "1", "Un",
-        "", "", "", "", "", "", "", "Mercearia", "Acucar", "100", "gr",
-        "", "", "", "", "", "", "", "", "", "", ""
-      ];
-
-      const csvContent = "\uFEFF" + [
-        headerRow.map(csvEscape).join(";"),
-        sampleRow1.map(csvEscape).join(";"),
-        sampleRow2.map(csvEscape).join(";")
-      ].join("\r\n");
+      const csvContent = "\uFEFF" + rows
+        .map(r => r.map(csvEscape).join(";"))
+        .join("\r\n");
 
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "modelo-receitas-multiplos-blocos.csv";
+      a.download = "modelo-receitas.csv";
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -1572,69 +1599,70 @@
             return;
           }
 
-          const parsedHeader = parseCsvLine(lines[0]);
           const dataRows = lines.slice(1).map(parseCsvLine);
-          const maxCols = Math.max(
-            parsedHeader.length,
-            ...dataRows.map(r => r.length)
-          );
-
           const extractedRecipes = [];
+          let current = null;
 
-          for (let startCol = 0; startCol < maxCols; startCol += BLOCK_SIZE) {
-            const blockRows = dataRows
-              .map(r => r.slice(startCol, startCol + BLOCK_SIZE))
-              .filter(slice => slice.some(cell => (cell || "").trim() !== ""));
-
-            if (blockRows.length === 0) continue;
-
-            const first = blockRows[0];
-            const name = (first[0] || "").trim();
-            const mealType = (first[1] || "").trim();
-            const labels = (first[2] || "")
-              .split(/[;|,]/)
-              .map(s => s.trim())
-              .filter(Boolean);
-            const time = first[3] ? Number(first[3]) : null;
-            const portions = first[4] ? Math.max(1, Number(first[4]) || 4) : 4;
-            const source = (first[5] || "").trim();
-
-            const ingredients = [];
-            const instructionsParts = [];
-
-            blockRows.forEach(cols => {
-              const instr = (cols[6] || "").trim();
-              const aisleRaw = (cols[7] || "").trim();
-              const ingName = (cols[8] || "").trim();
-              const qty = cols[9] ? Number(String(cols[9]).replace(",", ".")) : 0;
-              const unit = (cols[10] || "Un").trim() || "Un";
-
-              const matchedAisle = AISLES.find(a => norm(a) === norm(aisleRaw)) || "";
-
-              if (ingName && qty > 0) {
-                ingredients.push({ name: ingName, qty, unit, aisle: matchedAisle });
-              }
-              if (instr && !instructionsParts.includes(instr)) {
-                instructionsParts.push(instr);
-              }
-            });
-
-            if (name || ingredients.length > 0) {
+          function flushCurrent() {
+            if (!current) return;
+            if (current.name || current.ingredients.length > 0) {
               extractedRecipes.push({
-                name: name || "Receita Importada",
-                mealType: mealType && mealType !== "Sem Tipo" ? mealType : (state.mealTypes[0] || ""),
-                labels,
-                time,
-                portions,
-                source,
-                ingredients,
-                instructions: instructionsParts.join("\n")
+                name: current.name || "Receita Importada",
+                mealType: normalizeMealTypeName(current.mealType),
+                labels: current.labels,
+                time: current.time,
+                portions: current.portions,
+                source: current.source,
+                ingredients: current.ingredients,
+                instructions: current.instructionsParts.join("\n")
               });
             }
+            current = null;
           }
 
+          dataRows.forEach(cols => {
+            const hasAny = cols.slice(0, RECIPE_COLS_COUNT).some(c => (c || "").trim() !== "");
+            if (!hasAny) return;
+
+            const name = (cols[0] || "").trim();
+            if (name) {
+              flushCurrent();
+              current = {
+                name,
+                mealType: (cols[1] || "").trim(),
+                labels: (cols[2] || "")
+                  .split(/[;|,]/)
+                  .map(s => s.trim())
+                  .filter(Boolean),
+                time: cols[3] ? Number(String(cols[3]).replace(",", ".")) : null,
+                portions: cols[4] ? Math.max(1, Number(String(cols[4]).replace(",", ".")) || 4) : 4,
+                source: (cols[5] || "").trim(),
+                ingredients: [],
+                instructionsParts: []
+              };
+            }
+
+            if (!current) return;
+
+            const instr = (cols[6] || "").trim();
+            const aisleRaw = (cols[7] || "").trim();
+            const ingName = (cols[8] || "").trim();
+            const qty = cols[9] ? Number(String(cols[9]).replace(",", ".")) : 0;
+            const unit = (cols[10] || "Un").trim() || "Un";
+            const matchedAisle = AISLES.find(a => norm(a) === norm(aisleRaw)) || "";
+
+            if (ingName && qty > 0) {
+              current.ingredients.push({ name: ingName, qty, unit, aisle: matchedAisle });
+            }
+            if (instr && !current.instructionsParts.includes(instr)) {
+              current.instructionsParts.push(instr);
+            }
+          });
+
+          flushCurrent();
+
           if (extractedRecipes.length === 0) {
-            alert("Nenhuma receita válida encontrada nos blocos.");
+            alert("Nenhuma receita válida encontrada no ficheiro.");
             return;
           }
 
@@ -1669,7 +1697,7 @@
       document.getElementById("detail-body").innerHTML = `
         ${rec.photo ? `<img src="${rec.photo}" alt="${escapeHtml(rec.name)}" style="width:100%; max-height:240px; object-fit:cover; border-radius:8px; margin-bottom:14px;" />` : ""}
         <div class="meta-row" style="margin-bottom:12px;">
-          <span><strong>Tipo:</strong> ${escapeHtml(rec.mealType || "-")}</span>
+          <span><strong>Tipo:</strong> ${escapeHtml(normalizeMealTypeName(rec.mealType))}</span>
           ${rec.time ? `<span><strong>Tempo:</strong> ${escapeHtml(rec.time)} min</span>` : ""}
           <span><strong>Porções:</strong> ${escapeHtml(rec.portions || 1)} pessoas</span>
           ${rec.source ? `<span><strong>Fonte:</strong> <a href="${escapeHtml(rec.source)}" target="_blank" rel="noopener">Abrir link</a></span>` : ""}
@@ -1750,7 +1778,7 @@
           return `
             <tr>
               <td><strong style="cursor:pointer;" onclick="openDetailModal('${rec.id}')">${escapeHtml(rec.name)}</strong></td>
-              <td>${escapeHtml(rec.mealType || "-")}</td>
+              <td>${escapeHtml(normalizeMealTypeName(rec.mealType))}</td>
               <td>
                 <input type="number" class="dose-input" step="0.5" min="0.5" value="${w.doses}" onchange="updateDoses(${idx}, this.value)" />
               </td>
@@ -2068,16 +2096,6 @@
       reader.readAsText(file);
       e.target.value = "";
     });
-
-    function loadStateFromObject(parsed) {
-      const merged = { ...defaultState(), ...(parsed || {}) };
-      merged.mealTypes = (merged.mealTypes || []).filter(t => t && t !== "Sem Tipo");
-      merged.recipes = (merged.recipes || []).map(r => ({
-        ...r,
-        mealType: r.mealType === "Sem Tipo" ? "" : r.mealType
-      }));
-      return merged;
-    }
 
     // =========================================================
     // FILTROS & RENDER GLOBAL
