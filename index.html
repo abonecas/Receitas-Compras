@@ -110,6 +110,7 @@
 
     .header-tools {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
     }
 
@@ -537,7 +538,7 @@
       background: var(--surface);
       border-radius: 12px;
       width: 100%;
-      max-width: 760px;
+      max-width: 780px;
       max-height: 90vh;
       overflow-y: auto;
       box-shadow: 0 20px 30px rgba(0, 0, 0, 0.2);
@@ -593,10 +594,12 @@
     .row-flex {
       display: flex;
       gap: 6px;
+      flex-wrap: wrap;
     }
 
     .row-flex > * {
       flex: 1;
+      min-width: 110px;
     }
 
     .ing-editor-row {
@@ -660,12 +663,18 @@
       </nav>
 
       <div class="header-tools">
+        <button class="btn btn-sm" id="btn-export-excel-tpl" title="Descarregar modelo Excel (CSV) para preencher receita">📊 Modelo Excel</button>
+        <button class="btn btn-sm" id="btn-import-excel-tpl" title="Importar ficheiro Excel (CSV) para preencher receita">📥 Importar Excel</button>
+        <input type="file" id="import-excel-input" accept=".csv,text/csv" style="display:none" />
+
         <button class="btn btn-sm" id="btn-export">Exportar JSON</button>
         <button class="btn btn-sm" id="btn-import">Importar JSON</button>
         <input type="file" id="import-input" accept=".json" style="display:none" />
       </div>
     </div>
   </header>
+
+  <datalist id="saved-ingredients-datalist"></datalist>
 
   <main>
     <!-- 1. RECEITAS -->
@@ -727,7 +736,7 @@
     <section id="sec-shopping" class="section">
       <div class="toolbar">
         <form id="extra-item-form" class="toolbar-group" style="flex:1;">
-          <input type="text" id="extra-name" placeholder="Item extra (não ligado a receita)" required />
+          <input type="text" id="extra-name" list="saved-ingredients-datalist" placeholder="Item extra (não ligado a receita)" required />
           <input type="number" id="extra-qty" step="any" min="0.01" value="1" required style="width:84px;" />
           <select id="extra-unit">
             <option value="Un">Un</option>
@@ -756,7 +765,7 @@
           <select id="mem-aisle"></select>
           <button type="submit" class="btn btn-primary">Guardar Corredor</button>
         </form>
-        <span class="shop-sub">Sempre que um produto novo aparece numa receita e escolhe o corredor, fica guardado aqui.</span>
+        <span class="shop-sub">Sempre que um produto novo aparece numa receita e escolhe o corredor, fica guardado aqui e passa a ser sugerido.</span>
       </div>
 
       <div class="panel">
@@ -799,10 +808,16 @@
             </div>
 
             <div class="field">
-              <label>Etiquetas</label>
+              <label>Etiquetas (pode escolher várias ou criar novas)</label>
               <div class="row-flex">
-                <input type="text" id="rec-tag-input" placeholder="Nova etiqueta..." />
-                <button type="button" class="btn btn-sm" id="btn-add-tag" style="flex:0 0 auto;">Adicionar</button>
+                <select id="rec-existing-label">
+                  <option value="">Escolher existente...</option>
+                </select>
+                <button type="button" class="btn btn-sm" id="btn-add-existing-label" style="flex:0 0 auto;">+ Usar</button>
+              </div>
+              <div class="row-flex" style="margin-top:6px;">
+                <input type="text" id="rec-tag-input" placeholder="Ou criar nova etiqueta..." />
+                <button type="button" class="btn btn-sm" id="btn-add-tag" style="flex:0 0 auto;">Criar</button>
               </div>
               <div id="rec-tags-preview" class="tags" style="margin-top:6px;"></div>
             </div>
@@ -834,7 +849,7 @@
 
             <div class="field full">
               <div style="display:flex; justify-content:space-between; align-items:center;">
-                <label>Ingredientes (Produto, Quantidade, Unidade e Corredor se for novo)</label>
+                <label>Ingredientes (Sugestões da secção Corredores ao escrever)</label>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-add-ing">+ Ingrediente</button>
               </div>
               <div id="ing-editor"></div>
@@ -891,10 +906,10 @@
         recipes: [],
         mealTypes: [],
         labels: [],
-        weekly: [], // { recipeId, doses, date }
-        extraItems: [], // { id, name, qty, unit, aisle, bought }
-        boughtRecipeKeys: [], // keys of aggregated recipe ingredients marked bought
-        aisleMemory: {}, // normalizedName -> aisle
+        weekly: [],
+        extraItems: [],
+        boughtRecipeKeys: [],
+        aisleMemory: {},
         calYear: new Date().getFullYear(),
         calMonth: new Date().getMonth()
       };
@@ -949,6 +964,17 @@
       });
     }
 
+    function renderIngredientSuggestions() {
+      const dl = document.getElementById("saved-ingredients-datalist");
+      const names = Object.keys(state.aisleMemory).sort((a, b) => a.localeCompare(b));
+      dl.innerHTML = names.map(n => `<option value="${escapeHtml(n)}"></option>`).join("");
+    }
+
+    function getAllLabels() {
+      const fromRecipes = state.recipes.flatMap(r => r.labels || []);
+      return [...new Set([...state.labels, ...fromRecipes])];
+    }
+
     // =========================================================
     // NAVEGAÇÃO ENTRE SECÇÕES
     // =========================================================
@@ -978,9 +1004,7 @@
         allTypes.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
       typeSel.value = allTypes.includes(curType) ? curType : "";
 
-      const labelsFromRecipes = state.recipes.flatMap(r => r.labels || []);
-      const allLabels = [...new Set([...state.labels, ...labelsFromRecipes])];
-
+      const allLabels = getAllLabels();
       labelSel.innerHTML = `<option value="">Todas as Etiquetas</option>` +
         allLabels.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
       labelSel.value = allLabels.includes(curLabel) ? curLabel : "";
@@ -1093,7 +1117,14 @@
     // =========================================================
     const recipeModal = document.getElementById("recipe-modal");
 
-    function openRecipeModal(editId = null) {
+    function populateExistingLabelsSelect() {
+      const sel = document.getElementById("rec-existing-label");
+      const all = getAllLabels().filter(l => !formTags.includes(l));
+      sel.innerHTML = `<option value="">Escolher existente...</option>` +
+        all.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+    }
+
+    function openRecipeModal(editId = null, prefillData = null) {
       document.getElementById("recipe-form").reset();
       document.getElementById("edit-id").value = "";
       document.getElementById("rec-photo-data").value = "";
@@ -1101,38 +1132,45 @@
       document.getElementById("ing-editor").innerHTML = "";
       formTags = [];
 
+      const typesFromRecipes = state.recipes.map(r => r.mealType).filter(Boolean);
+      const allTypes = [...new Set([...state.mealTypes, ...typesFromRecipes])];
       const typeSelect = document.getElementById("rec-type");
-      typeSelect.innerHTML = state.mealTypes
+      typeSelect.innerHTML = allTypes
         .map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`)
         .join("");
 
-      if (editId) {
-        const rec = state.recipes.find(r => r.id === editId);
-        if (!rec) return;
-        document.getElementById("recipe-modal-title").textContent = "Editar Receita";
-        document.getElementById("edit-id").value = rec.id;
-        document.getElementById("rec-name").value = rec.name;
-        if (rec.mealType && ![...typeSelect.options].some(o => o.value === rec.mealType)) {
-          typeSelect.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(rec.mealType)}">${escapeHtml(rec.mealType)}</option>`);
+      const sourceRec = editId ? state.recipes.find(r => r.id === editId) : prefillData;
+
+      if (sourceRec) {
+        document.getElementById("recipe-modal-title").textContent = editId ? "Editar Receita" : "Nova Receita (Importada)";
+        if (editId) document.getElementById("edit-id").value = editId;
+        document.getElementById("rec-name").value = sourceRec.name || "";
+        if (sourceRec.mealType && ![...typeSelect.options].some(o => o.value === sourceRec.mealType)) {
+          typeSelect.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(sourceRec.mealType)}">${escapeHtml(sourceRec.mealType)}</option>`);
         }
-        typeSelect.value = rec.mealType || "";
-        formTags = [...(rec.labels || [])];
-        document.getElementById("rec-time").value = rec.time || "";
-        document.getElementById("rec-portions").value = rec.portions || 1;
-        document.getElementById("rec-source").value = rec.source || "";
-        document.getElementById("rec-instructions").value = rec.instructions || "";
-        if (rec.photo) {
-          document.getElementById("rec-photo-data").value = rec.photo;
-          document.getElementById("photo-preview").src = rec.photo;
+        if (sourceRec.mealType) typeSelect.value = sourceRec.mealType;
+        formTags = [...(sourceRec.labels || [])];
+        document.getElementById("rec-time").value = sourceRec.time || "";
+        document.getElementById("rec-portions").value = sourceRec.portions || 4;
+        document.getElementById("rec-source").value = sourceRec.source || "";
+        document.getElementById("rec-instructions").value = sourceRec.instructions || "";
+        if (sourceRec.photo) {
+          document.getElementById("rec-photo-data").value = sourceRec.photo;
+          document.getElementById("photo-preview").src = sourceRec.photo;
           document.getElementById("photo-preview-box").style.display = "flex";
         }
-        (rec.ingredients || []).forEach(ing => addIngredientEditorRow(ing));
+        if ((sourceRec.ingredients || []).length > 0) {
+          sourceRec.ingredients.forEach(ing => addIngredientEditorRow(ing));
+        } else {
+          addIngredientEditorRow();
+        }
       } else {
         document.getElementById("recipe-modal-title").textContent = "Nova Receita";
         addIngredientEditorRow();
       }
 
       renderFormTags();
+      populateExistingLabelsSelect();
       recipeModal.classList.add("open");
     }
 
@@ -1158,6 +1196,15 @@
       sel.value = clean;
     });
 
+    document.getElementById("btn-add-existing-label").addEventListener("click", () => {
+      const sel = document.getElementById("rec-existing-label");
+      const val = sel.value;
+      if (!val) return;
+      if (!formTags.includes(val)) formTags.push(val);
+      renderFormTags();
+      populateExistingLabelsSelect();
+    });
+
     document.getElementById("btn-add-tag").addEventListener("click", () => {
       const inp = document.getElementById("rec-tag-input");
       const val = inp.value.trim();
@@ -1166,6 +1213,7 @@
       if (!state.labels.includes(val)) state.labels.push(val);
       inp.value = "";
       renderFormTags();
+      populateExistingLabelsSelect();
     });
 
     function renderFormTags() {
@@ -1178,6 +1226,7 @@
     function removeFormTag(i) {
       formTags.splice(i, 1);
       renderFormTags();
+      populateExistingLabelsSelect();
     }
 
     document.getElementById("rec-photo").addEventListener("change", e => {
@@ -1199,6 +1248,7 @@
     });
 
     function addIngredientEditorRow(ing = {}) {
+      renderIngredientSuggestions();
       const container = document.getElementById("ing-editor");
       const row = document.createElement("div");
       row.className = "ing-editor-row";
@@ -1206,7 +1256,8 @@
       const nameInp = document.createElement("input");
       nameInp.type = "text";
       nameInp.className = "ing-name";
-      nameInp.placeholder = "Produto (ex: Banana, Leite)";
+      nameInp.setAttribute("list", "saved-ingredients-datalist");
+      nameInp.placeholder = "Produto (ex: Tomate, Leite)";
       nameInp.value = ing.name || "";
 
       const qtyInp = document.createElement("input");
@@ -1246,7 +1297,7 @@
           aisleSel.style.display = "none";
           statusSpan.textContent = `Corredor automático: ${state.aisleMemory[key]}`;
         } else {
-          if (ing.aisle && !aisleSel.dataset.userTouched) {
+          if (ing.aisle && AISLES.includes(ing.aisle) && !aisleSel.dataset.userTouched) {
             aisleSel.value = ing.aisle;
           }
           aisleSel.style.display = "";
@@ -1259,6 +1310,7 @@
       });
 
       nameInp.addEventListener("input", syncAisleFromMemory);
+      nameInp.addEventListener("change", syncAisleFromMemory);
       syncAisleFromMemory();
 
       const delBtn = document.createElement("button");
@@ -1282,6 +1334,10 @@
       const source = document.getElementById("rec-source").value.trim();
       const photo = document.getElementById("rec-photo-data").value;
       const instructions = document.getElementById("rec-instructions").value.trim();
+
+      if (mealType && !state.mealTypes.includes(mealType)) {
+        state.mealTypes.push(mealType);
+      }
 
       const ingredients = [];
       document.querySelectorAll(".ing-editor-row").forEach(row => {
@@ -1322,6 +1378,171 @@
 
       closeRecipeModal();
       saveState();
+    });
+
+    // =========================================================
+    // EXCEL TEMPLATE (CSV) EXPORTAR & IMPORTAR
+    // =========================================================
+    function csvEscape(val) {
+      const s = String(val ?? "");
+      if (/[;"\n\r]/.test(s)) {
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    }
+
+    function parseCsvLine(line) {
+      const result = [];
+      let cur = "";
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQuotes) {
+          if (ch === '"' && line[i + 1] === '"') {
+            cur += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            cur += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ";") {
+            result.push(cur);
+            cur = "";
+          } else {
+            cur += ch;
+          }
+        }
+      }
+      result.push(cur);
+      return result;
+    }
+
+    document.getElementById("btn-export-excel-tpl").addEventListener("click", () => {
+      const headers = [
+        "Nome",
+        "Tipo de Refeicao",
+        "Etiquetas",
+        "Tempo (min)",
+        "Porcoes",
+        "Fonte",
+        "Ingrediente",
+        "Quantidade",
+        "Unidade",
+        "Corredor",
+        "Instrucoes"
+      ];
+      const exampleRows = [
+        [
+          "Exemplo Receita",
+          "Prato Principal",
+          "Rapida; Caseira",
+          "25",
+          "4",
+          "https://",
+          "Tomate",
+          "2",
+          "Un",
+          "Frutas e Legumes",
+          "1. Preparar ingredientes.\n2. Cozinhar."
+        ],
+        [
+          "Exemplo Receita",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "Arroz",
+          "200",
+          "gr",
+          "Mercearia",
+          ""
+        ]
+      ];
+
+      const csvContent = "\uFEFF" + [
+        headers.map(csvEscape).join(";"),
+        ...exampleRows.map(r => r.map(csvEscape).join(";"))
+      ].join("\r\n");
+
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "modelo-receita.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById("btn-import-excel-tpl").addEventListener("click", () => {
+      document.getElementById("import-excel-input").click();
+    });
+
+    document.getElementById("import-excel-input").addEventListener("change", e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const text = String(reader.result || "").replace(/^\uFEFF/, "");
+          const lines = text.split(/\r?\n/).filter(l => l.trim() !== "");
+          if (lines.length < 2) {
+            alert("O ficheiro não tem linhas de dados.");
+            return;
+          }
+
+          const parsedRows = lines.slice(1).map(parseCsvLine);
+          const first = parsedRows[0] || [];
+
+          const name = (first[0] || "").trim();
+          const mealType = (first[1] || "").trim();
+          const labels = (first[2] || "")
+            .split(/[;|,]/)
+            .map(s => s.trim())
+            .filter(Boolean);
+          const time = first[3] ? Number(first[3]) : null;
+          const portions = first[4] ? Math.max(1, Number(first[4]) || 4) : 4;
+          const source = (first[5] || "").trim();
+
+          const ingredients = [];
+          const instructionsList = [];
+
+          parsedRows.forEach(cols => {
+            const ingName = (cols[6] || "").trim();
+            const qty = cols[7] ? Number(String(cols[7]).replace(",", ".")) : 0;
+            const unit = (cols[8] || "Un").trim() || "Un";
+            const aisleRaw = (cols[9] || "").trim();
+            const matchedAisle = AISLES.find(a => norm(a) === norm(aisleRaw)) || "";
+            const instr = (cols[10] || "").trim();
+
+            if (ingName && qty > 0) {
+              ingredients.push({ name: ingName, qty, unit, aisle: matchedAisle });
+            }
+            if (instr) instructionsList.push(instr);
+          });
+
+          const prefill = {
+            name,
+            mealType,
+            labels,
+            time,
+            portions,
+            source,
+            ingredients,
+            instructions: instructionsList.join("\n")
+          };
+
+          openRecipeModal(null, prefill);
+        } catch {
+          alert("Não foi possível ler o ficheiro CSV.");
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
     });
 
     // =========================================================
@@ -1457,7 +1678,7 @@
 
       const dows = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
       const firstDay = new Date(year, month, 1);
-      const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+      const startOffset = (firstDay.getDay() + 6) % 7;
       const gridStart = new Date(year, month, 1 - startOffset);
 
       let html = dows.map(d => `<div class="cal-dow">${d}</div>`).join("");
@@ -1752,6 +1973,7 @@
       document.getElementById("badge-shopping").textContent = pendingShop;
       document.getElementById("badge-aisles").textContent = Object.keys(state.aisleMemory).length;
 
+      renderIngredientSuggestions();
       renderBoard();
       renderWeekly();
       renderShopping();
