@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Planeador de Receitas & Compras</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-alt: #f0f2f5;
+      --text: #1f242d;
+      --text-muted: #656d78;
+      --border: #dfe3e8;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-light: #eff6ff;
+      --success: #16a34a;
+      --success-light: #dcfce7;
+      --danger: #dc2626;
+      --danger-light: #fee2e2;
+      --radius: 10px;
+      --shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding-bottom: 60px;
+    }
+
+    /* Header & Navigation */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      padding: 0 24px;
+    }
+
+    .header-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 64px;
+      padding: 8px 0;
+    }
+
+    .app-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 6px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: var(--radius);
+    }
+
+    .nav-btn {
+      border: none;
+      background: transparent;
+      padding: 8px 16px;
+      border-radius: 7px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+    }
+
+    .nav-btn:hover {
+      color: var(--text);
+    }
+
+    .nav-btn.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+
+    .badge-count {
+      background: var(--primary-light);
+      color: var(--primary);
+      font-size: 0.78rem;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    /* Buttons */
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--surface-alt);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn-danger {
+      color: var(--danger);
+      border-color: #fecaca;
+      background: #fff;
+    }
+
+    .btn-danger:hover {
+      background: var(--danger-light);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+
+    /* Main Container */
+    main {
+      max-width: 1360px;
+      margin: 24px auto;
+      padding: 0 24px;
+    }
+
+    .section {
+      display: none;
+    }
+
+    .section.active {
+      display: block;
+    }
+
+    .section-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    input[type="url"],
+    input[type="date"],
+    select,
+    textarea {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      background: var(--surface);
+      color: var(--text);
+      outline: none;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    /* Board View (Receitas) */
+    .board-container {
+      display: flex;
+      gap: 18px;
+      overflow-x: auto;
+      padding-bottom: 16px;
+      align-items: flex-start;
+    }
+
+    .board-column {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      min-width: 300px;
+      max-width: 320px;
+      flex: 1;
+      padding: 12px;
+    }
+
+    .board-column-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding: 0 4px;
+    }
+
+    .board-column-title {
+      font-weight: 700;
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .recipe-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      overflow: hidden;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow);
+      transition: transform 0.12s ease;
+    }
+
+    .recipe-card:hover {
+      transform: translateY(-2px);
+    }
+
+    .recipe-card-img {
+      width: 100%;
+      height: 145px;
+      object-fit: cover;
+      background: #e5e7eb;
+      display: block;
+    }
+
+    .recipe-card-placeholder {
+      width: 100%;
+      height: 100px;
+      background: linear-gradient(135deg, #e2e8f0, #f1f5f9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+    }
+
+    .recipe-card-body {
+      padding: 12px;
+    }
+
+    .recipe-card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .recipe-card-title {
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    .recipe-card-title:hover {
+      color: var(--primary);
+    }
+
+    .weekly-toggle {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .weekly-toggle.selected {
+      background: var(--success-light);
+      color: var(--success);
+      border-color: #86efac;
+    }
+
+    .recipe-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .tags-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+
+    .tag-pill {
+      background: var(--primary-light);
+      color: var(--primary);
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .recipe-card-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+      margin-top: 6px;
+    }
+
+    /* Tables & Weekly Section */
+    .card-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+
+    th {
+      background: var(--surface-alt);
+      font-weight: 700;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .dose-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dose-input {
+      width: 72px !important;
+      padding: 5px 8px !important;
+      text-align: center;
+      font-weight: 700;
+    }
+
+    .servings-calc {
+      font-size: 0.82rem;
+      color: var(--primary);
+      font-weight: 600;
+      background: var(--primary-light);
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+
+    /* Calendar View */
+    .calendar-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+    }
+
+    .calendar-day-name {
+      padding: 10px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 0.8rem;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+    }
+
+    .calendar-cell {
+      min-height: 125px;
+      padding: 8px;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .calendar-cell.other-month {
+      background: #fafafa;
+      color: #a0a8b3;
+    }
+
+    .calendar-date-num {
+      font-size: 0.82rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .calendar-event {
+      background: var(--primary-light);
+      border-left: 3px solid var(--primary);
+      padding: 5px 7px;
+      border-radius: 5px;
+      font-size: 0.78rem;
+      margin-bottom: 5px;
+      cursor: pointer;
+    }
+
+    .calendar-event strong {
+      display: block;
+      color: var(--text);
+    }
+
+    /* Shopping List */
+    .shopping-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    .aisle-group {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .aisle-header {
+      padding: 11px 16px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .aisle-Frutas { background: #dcfce7; color: #166534; }
+    .aisle-Mercearia { background: #fef3c7; color: #92400e; }
+    .aisle-OPLS { background: #fee2e2; color: #991b1b; }
+    .aisle-Congelados { background: #e0f2fe; color: #075985; }
+    .aisle-Bebidas { background: #f3e8ff; color: #6b21a8; }
+    .aisle-Padaria { background: #ffedd5; color: #9a3412; }
+
+    .shopping-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .shopping-item:last-child {
+      border-bottom: none;
+    }
+
+    .shopping-item.checked {
+      opacity: 0.55;
+      background: #f9fafb;
+    }
+
+    .shopping-item.checked .item-name {
+      text-decoration: line-through;
+    }
+
+    .shopping-item-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1;
+    }
+
+    .shopping-checkbox {
+      width: 19px;
+      height: 19px;
+      cursor: pointer;
+      accent-color: var(--success);
+    }
+
+    .item-name {
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .item-recipes {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .item-qty-badge {
+      font-weight: 700;
+      background: var(--surface-alt);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      white-space: nowrap;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      background: var(--surface);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 760px;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15);
+    }
+
+    .modal-header {
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      z-index: 10;
+    }
+
+    .modal-body {
+      padding: 20px 22px;
+    }
+
+    .modal-footer {
+      padding: 14px 22px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      background: var(--surface-alt);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-group.full {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      font-size: 0.83rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .inline-add {
+      display: flex;
+      gap: 6px;
+    }
+
+    .inline-add select,
+    .inline-add input {
+      flex: 1;
+    }
+
+    .ingredient-row {
+      display: grid;
+      grid-template-columns: 2fr 90px 95px 155px 36px;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px 20px;
+      color: var(--text-muted);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+
+    @media (max-width: 768px) {
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+      .ingredient-row {
+        grid-template-columns: 1fr 1fr;
+      }
+      .calendar-grid {
+        grid-template-columns: 1fr;
+      }
+      .calendar-day-name {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="header-inner">
+      <div class="app-title">🍲 As Minhas Receitas & Compras</div>
+
+      <nav class="nav-tabs">
+        <button class="nav-btn active" data-tab="recipes">
+          📖 Receitas <span class="badge-count" id="count-recipes">0</span>
+        </button>
+        <button class="nav-btn" data-tab="weekly">
+          📅 Receitas da Semana <span class="badge-count" id="count-weekly">0</span>
+        </button>
+        <button class="nav-btn" data-tab="shopping">
+          🛒 Lista de Compras <span class="badge-count" id="count-shopping">0</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button class="btn btn-sm" id="btn-export" title="Guardar cópia de segurança em ficheiro JSON">⬇️ Exportar</button>
+        <button class="btn btn-sm" id="btn-import" title="Carregar cópia de segurança">⬆️ Importar</button>
+        <input type="file" id="import-file" accept=".json" style="display:none" />
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- SECÇÃO 1: RECEITAS -->
+    <section id="tab-recipes" class="section active">
+      <div class="section-toolbar">
+        <div class="filter-group">
+          <input type="text" id="search-recipes" placeholder="Pesquisar receita ou ingrediente..." />
+          <select id="filter-meal-type">
+            <option value="">Todos os Tipos de Refeição</option>
+          </select>
+          <select id="filter-label">
+            <option value="">Todas as Etiquetas</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" id="btn-new-recipe">+ Nova Receita</button>
+      </div>
+
+      <div id="recipes-board" class="board-container"></div>
+    </section>
+
+    <!-- SECÇÃO 2: RECEITAS DA SEMANA -->
+    <section id="tab-weekly" class="section">
+      <div class="section-toolbar">
+        <div class="filter-group">
+          <button class="btn btn-primary" id="btn-view-list">📋 Vista de Lista</button>
+          <button class="btn" id="btn-view-calendar">🗓️ Vista de Calendário</button>
+        </div>
+        <button class="btn btn-danger btn-sm" id="btn-clear-weekly">Limpar Semana</button>
+      </div>
+
+      <!-- Vista de Lista -->
+      <div id="weekly-list-view" class="card-panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Receita</th>
+              <th>Tipo de Refeição</th>
+              <th>Doses a Cozinhar</th>
+              <th>Total de Pessoas</th>
+              <th>Data Agendada</th>
+              <th>Fonte</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody id="weekly-table-body"></tbody>
+        </table>
+      </div>
+
+      <!-- Vista de Calendário -->
+      <div id="weekly-calendar-view" class="card-panel" style="display:none;">
+        <div class="calendar-header">
+          <button class="btn btn-sm" id="cal-prev">◀ Mês Anterior</button>
+          <strong id="cal-month-label"></strong>
+          <button class="btn btn-sm" id="cal-next">Próximo Mês ▶</button>
+        </div>
+        <div class="calendar-grid" id="calendar-grid"></div>
+      </div>
+    </section>
+
+    <!-- SECÇÃO 3: LISTA DE COMPRAS -->
+    <section id="tab-shopping" class="section">
+      <div class="section-toolbar">
+        <form id="form-extra-item" class="filter-group" style="flex:1;">
+          <input type="text" id="extra-name" placeholder="Adicionar item avulso (ex: Papel higiénico, Banana...)" required style="min-width: 220px;" />
+          <input type="number" id="extra-qty" placeholder="Qtd" step="any" min="0.01" value="1" required style="width: 85px;" />
+          <select id="extra-unit">
+            <option value="Un">Un</option>
+            <option value="gr">gr</option>
+            <option value="kg">kg</option>
+            <option value="ml">ml</option>
+            <option value="L">L</option>
+            <option value="c. sopa">c. sopa</option>
+            <option value="c. chá">c. chá</option>
+            <option value="embalagem">embalagem</option>
+          </select>
+          <select id="extra-aisle" title="Corredor (selecionado automaticamente ao escrever)">
+            <option value="">Auto (Corredor)</option>
+          </select>
+          <button type="submit" class="btn btn-primary">+ Adicionar à Lista</button>
+        </form>
+
+        <button class="btn btn-danger btn-sm" id="btn-clear-bought">Limpar Itens Comprados</button>
+      </div>
+
+      <div id="shopping-container" class="shopping-grid"></div>
+    </section>
+  </main>
+
+  <!-- MODAL: CRIAR / EDITAR RECEITA -->
+  <div class="modal-backdrop" id="recipe-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modal-title">Nova Receita</h3>
+        <button class="btn btn-sm" id="btn-close-modal">✕</button>
+      </div>
+
+      <form id="recipe-form">
+        <div class="modal-body">
+          <input type="hidden" id="rec-id" />
+
+          <div class="form-grid">
+            <div class="form-group full">
+              <label for="rec-name">Nome da Receita *</label>
+              <input type="text" id="rec-name" required placeholder="Ex: Feijoada Transmontana" />
+            </div>
+
+            <div class="form-group">
+              <label for="rec-meal-type">Tipo de Refeição *</label>
+              <div class="inline-add">
+                <select id="rec-meal-type" required></select>
+                <button type="button" class="btn btn-sm" id="btn-add-meal-type" title="Criar novo Tipo de Refeição">+ Novo</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Etiquetas (Labels)</label>
+              <div class="inline-add">
+                <input type="text" id="new-label-input" placeholder="Ex: Portuguesa, Rápida..." />
+                <button type="button" class="btn btn-sm" id="btn-add-label">Adicionar</button>
+              </div>
+              <div id="selected-labels-box" class="tags-list" style="margin-top:6px;"></div>
+            </div>
+
+            <div class="form-group">
+              <label for="rec-time">Tempo de Preparação (minutos)</label>
+              <input type="number" id="rec-time" min="1" placeholder="Ex: 30" />
+            </div>
+
+            <div class="form-group">
+              <label for="rec-portions">Porções (para quantas pessoas dá 1 dose) *</label>
+              <input type="number" id="rec-portions" min="1" value="4" required />
+            </div>
+
+            <div class="form-group">
+              <label for="rec-source">Fonte (Link YouTube ou Website)</label>
+              <input type="url" id="rec-source" placeholder="https://youtu.be/..." />
+            </div>
+
+            <div class="form-group">
+              <label for="rec-image-file">Fotografia da Receita</label>
+              <input type="file" id="rec-image-file" accept="image/*" />
+              <input type="hidden" id="rec-image-data" />
+              <div id="image-preview-wrap" style="margin-top:6px; display:none;">
+                <img id="image-preview" src="" alt="Pré-visualização" style="height:60px; border-radius:6px; object-fit:cover;" />
+                <button type="button" class="btn btn-sm btn-danger" id="btn-remove-img">Remover foto</button>
+              </div>
+            </div>
+
+            <div class="form-group full">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <label>Ingredientes (O corredor é atribuído automaticamente)</label>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-add-ingredient">+ Ingrediente</button>
+              </div>
+              <div id="ingredients-list-editor"></div>
+            </div>
+
+            <div class="form-group full">
+              <label for="rec-instructions">Instruções de Preparação</label>
+              <textarea id="rec-instructions" rows="5" placeholder="1. Refogar a cebola e o alho...&#10;2. Juntar a carne..."></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn" id="btn-cancel-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar Receita</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VER DETALHES DA RECEITA -->
+  <div class="modal-backdrop" id="view-modal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="view-title">Detalhes da Receita</h3>
+        <button class="btn btn-sm" id="btn-close-view">✕</button>
+      </div>
+      <div class="modal-body" id="view-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btn-edit-from-view">✏️ Editar Receita</button>
+        <button type="button" class="btn btn-primary" id="btn-close-view-2">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. CONFIGURAÇÃO E BASE DE DADOS OCULTA DE CORREDORES
+    // =========================================================
+    const AISLES = [
+      "Frutas e Legumes",
+      "Mercearia",
+      "OPLS",
+      "Congelados",
+      "Bebidas",
+      "Padaria"
+    ];
+
+    // Base de dados inicial para deteção automática de corredores
+    const DEFAULT_AISLE_DB = {
+      // Frutas e Legumes
+      "banana": "Frutas e Legumes", "maca": "Frutas e Legumes", "maçã": "Frutas e Legumes",
+      "laranja": "Frutas e Legumes", "limao": "Frutas e Legumes", "limão": "Frutas e Legumes",
+      "cebola": "Frutas e Legumes", "alho": "Frutas e Legumes", "cenoura": "Frutas e Legumes",
+      "batata": "Frutas e Legumes", "tomate": "Frutas e Legumes", "alface": "Frutas e Legumes",
+      "couve": "Frutas e Legumes", "couve lombarda": "Frutas e Legumes", "brocolos": "Frutas e Legumes",
+      "brócolos": "Frutas e Legumes", "espinafres": "Frutas e Legumes", "curgete": "Frutas e Legumes",
+      "beringela": "Frutas e Legumes", "pimento": "Frutas e Legumes", "pimentao": "Frutas e Legumes",
+      "pimentão": "Frutas e Legumes", "cogumelos": "Frutas e Legumes", "salsa": "Frutas e Legumes",
+      "coentros": "Frutas e Legumes", "louro": "Frutas e Legumes", "abacate": "Frutas e
